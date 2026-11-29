@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import React, { act } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
-import { PayrollCycleView, PAYROLL_VIEWS } from './PayrollCycleView.jsx'
+import { mount, tick, unmount } from 'svelte'
+import Component, { PAYROLL_VIEWS } from './PayrollCycleView.svelte'
 
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+// Vitest mengeksternalisasi `svelte` sehingga kondisi `browser` tidak dipakai dan
+// runtime server yang ter-resolve. Arahkan `svelte` ke entry client untuk test ini
+// (komponen hasil kompilasi juga mengimpor `onMount` dari `svelte`).
+// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
+vi.mock('svelte', async () => import('../../../node_modules/svelte/src/index-client.js'))
 
 const employee = {
   id: 1,
@@ -113,14 +116,22 @@ function payloadFor(url: string): any {
 }
 
 let container: HTMLDivElement
-let root: Root
+let current: ReturnType<typeof mount> | null = null
 let fetchMock: ReturnType<typeof vi.fn>
 
-function flush(): Promise<void> {
-  return act(async () => {
+/** Svelte 5 tidak bisa render ulang dengan props baru: unmount dulu, lalu mount lagi. */
+function render(props: Record<string, unknown> = {}): void {
+  if (current) unmount(current)
+  current = mount(Component, { target: container, props })
+}
+
+/** Tunggu efek Svelte dan rantai request/state turunan selesai. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 3; i += 1) {
+    await tick()
     await new Promise((resolve) => setTimeout(resolve, 0))
-    await Promise.resolve()
-  })
+  }
+  await tick()
 }
 
 function button(label: string): HTMLButtonElement {
@@ -134,18 +145,14 @@ function button(label: string): HTMLButtonElement {
 async function openTab(label: string): Promise<void> {
   const entry = PAYROLL_VIEWS.find(([, title]) => title === label)
   if (!entry) throw new Error(`Bagian "${label}" tidak ditemukan`)
-  await act(async () => {
-    root.render(React.createElement(PayrollCycleView, { view: entry[0] }))
-  })
+  render({ view: entry[0] })
   await flush()
 }
 
 async function click(label: string): Promise<void> {
   const target = button(label)
   if (target.disabled) throw new Error(`Tombol "${label}" nonaktif`)
-  await act(async () => {
-    target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  })
+  target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
   await flush()
 }
 
@@ -154,15 +161,13 @@ async function setField(label: string, value: string, eventName = 'input'): Prom
     .find((candidate) => candidate.querySelector('span')?.textContent?.trim() === label)
   const field = fieldLabel?.querySelector('input, select, textarea') as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null
   if (!field) throw new Error(`Field "${label}" tidak ditemukan`)
-  await act(async () => {
-    const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value)
-    field.dispatchEvent(new window.Event(eventName, { bubbles: true }))
-  })
+  const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value)
+  field.dispatchEvent(new window.Event(eventName, { bubbles: true }))
+  await tick()
 }
 
 beforeEach(() => {
-  ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
   currentPeriod = { id: 1, period: '2026-11', pay_date: '2026-11-30', status: 'DRAFT' }
   currentEmployee = { ...employee }
   currentRun = null
@@ -172,7 +177,7 @@ beforeEach(() => {
   controlsState = []
   container = document.createElement('div')
   document.body.appendChild(container)
-  root = createRoot(container)
+  current = null
   fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method || 'GET'
@@ -217,7 +222,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  act(() => root.unmount())
+  if (current) unmount(current)
+  current = null
   container.remove()
   document.body.classList.remove('payroll-print-slip')
   vi.unstubAllGlobals()
@@ -226,7 +232,7 @@ afterEach(() => {
 
 describe('PayrollCycleView sesuai BAB V.pptx', () => {
   it('menampilkan tujuh tab, lima aktivitas, dan jumlah karyawan tanpa format rupiah', async () => {
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
 
     expect(PAYROLL_VIEWS).toHaveLength(7)
@@ -239,7 +245,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
   })
 
   it('menampilkan delapan dokumen pada tab Dokumen', async () => {
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Dokumen')
 
@@ -250,7 +256,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
   })
 
   it('menampilkan pemisahan tugas dan menonaktifkan kontrol sebelum persetujuan', async () => {
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Pengendalian')
 
@@ -267,7 +273,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
   it('menandai perhitungan basi dan tidak menampilkan kategori TER untuk pajak tahunan', async () => {
     currentRun = { ...run, tax_mode: 'ANNUAL' }
     currentStale = true
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Daftar gaji')
 
@@ -280,7 +286,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     currentRun = { ...run }
     const print = vi.fn()
     vi.stubGlobal('print', print)
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Daftar gaji')
     await click('Lihat slip')
@@ -297,7 +303,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     currentPeriod = { ...currentPeriod, period: '2026-06', pay_date: '2026-06-30' }
     currentEmployee.join_date = '2026-06-16'
     currentThrSuggestion = 2_500_000.55
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Daftar gaji')
     await click('Input kehadiran')
@@ -325,7 +331,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
 
   it('mengajukan nonaktif melalui perubahan yang disetujui, bukan DELETE langsung', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Data karyawan')
     await click('Ajukan nonaktif')
@@ -340,7 +346,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
   })
 
   it('menjalankan hitung, setujui, dua kontrol, lalu bayar', async () => {
-    await act(async () => { root.render(React.createElement(PayrollCycleView)) })
+    render()
     await flush()
     await openTab('Periode & absensi')
     await click('Hitung gaji')

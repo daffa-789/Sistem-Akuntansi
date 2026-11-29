@@ -1,5 +1,5 @@
 import { defineConfig, loadEnv } from 'vite'
-import react from '@vitejs/plugin-react'
+import { svelte } from '@sveltejs/vite-plugin-svelte'
 import path from 'node:path'
 
 // Hasil build ditulis ke internal/web/dist supaya bisa disajikan oleh server
@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
     console.log('[vite] VITE_API_PORT kosong: /api tidak diproksikan. Jalankan `npm run dev`.')
   }
   return {
-    plugins: [react()],
+    plugins: [svelte()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
@@ -33,15 +33,8 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'internal/web/dist',
       emptyOutDir: true,
-      chunkSizeWarningLimit: 1200,
-      rollupOptions: {
-        output: {
-          manualChunks: {
-            vendor: ['react', 'react-dom']
-          }
-        }
-      }
+      chunkSizeWarningLimit: 1200
     },
-    test: { environment: 'node', globals: true, include: ['src/**/*.test.{ts,tsx}'] }
+    test: { environment: 'node', globals: true, include: ['src/**/*.test.{ts,tsx,js}'] }
   } as any
 })

@@ -1,6 +1,6 @@
 # Finova — Sistem Akuntansi Maid Caffe (Penggajian, Pendapatan & Pengeluaran)
 
-Finova adalah aplikasi **sistem akuntansi** untuk bisnis demonstrasi kafe maid **Maid Caffe Finova**, berjalan di peramban dengan backend **Bun** (`bun:sqlite` dan HTTP bawaan) serta frontend **React 18 + Vite** dalam JavaScript/JSX. Server tetap menggunakan TypeScript untuk validasi domain dan kontrak API. Isi modul mengikuti BAB V *Siklus Utama dalam Sistem Informasi Akuntansi*: siklus penggajian/SDM (bagian E), siklus pendapatan (bagian B), dan siklus pengeluaran (bagian C).
+Finova adalah aplikasi **sistem akuntansi** untuk bisnis demonstrasi kafe maid **Maid Caffe Finova**, berjalan di peramban dengan backend **Bun** (`bun:sqlite` dan HTTP bawaan) serta frontend **Svelte 5 + Vite** dalam JavaScript/Svelte. Server tetap menggunakan TypeScript untuk validasi domain dan kontrak API. Isi modul mengikuti BAB V *Siklus Utama dalam Sistem Informasi Akuntansi*: siklus penggajian/SDM (bagian E), siklus pendapatan (bagian B), dan siklus pengeluaran (bagian C).
 
 ## Cakupan
 

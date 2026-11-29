@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import React, { act } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
-import { RevenueCycleView, REVENUE_VIEWS } from './RevenueCycleView.jsx'
+import { mount, tick, unmount } from 'svelte'
+import Component, { REVENUE_VIEWS } from './RevenueCycleView.svelte'
 
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+// Vitest memakai kondisi SSR yang mengarahkan `svelte` ke server build;
+// pada jsdom paksa client build agar mount/effect berjalan seperti di peramban.
+// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
+vi.mock('svelte', async () => import('../../../node_modules/svelte/src/index-client.js'))
 
 let customers: any[]
 let menuItems: any[]
@@ -71,14 +73,20 @@ function payloadFor(url: string): any {
 }
 
 let container: HTMLDivElement
-let root: Root
+let current: { unmount: () => void } | undefined
 let fetchMock: ReturnType<typeof vi.fn>
 
-function flush(): Promise<void> {
-  return act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await Promise.resolve()
-  })
+/** Svelte 5 tidak mendukung render ulang dengan props baru: unmount lalu mount instance baru. */
+function render(props: Record<string, any> = {}): void {
+  current?.unmount()
+  // mount() mengembalikan exports komponen; unmount() adalah API resmi Svelte 5.
+  const instance = mount(Component, { target: container, props })
+  current = { unmount: () => unmount(instance) }
+}
+
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await tick()
 }
 
 function button(label: string): HTMLButtonElement {
@@ -92,18 +100,14 @@ function button(label: string): HTMLButtonElement {
 async function openTab(label: string): Promise<void> {
   const entry = REVENUE_VIEWS.find(([, title]) => title === label)
   if (!entry) throw new Error(`Bagian "${label}" tidak ditemukan`)
-  await act(async () => {
-    root.render(React.createElement(RevenueCycleView, { view: entry[0] }))
-  })
+  render({ view: entry[0] })
   await flush()
 }
 
 async function click(label: string): Promise<void> {
   const target = button(label)
   if (target.disabled) throw new Error(`Tombol "${label}" nonaktif`)
-  await act(async () => {
-    target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  })
+  target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
   await flush()
 }
 
@@ -112,23 +116,20 @@ async function setField(label: string, value: string): Promise<void> {
     .find((candidate) => candidate.querySelector('span')?.textContent?.trim() === label)
   const field = fieldLabel?.querySelector('input, select, textarea') as HTMLInputElement | HTMLSelectElement | null
   if (!field) throw new Error(`Field "${label}" tidak ditemukan`)
-  await act(async () => {
-    const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value)
-    // React memasangkan onChange <select> ke event change, input teks ke input.
-    const eventName = field instanceof HTMLSelectElement ? 'change' : 'input'
-    field.dispatchEvent(new window.Event(eventName, { bubbles: true }))
-    field.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
+  const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value)
+  const eventName = field instanceof HTMLSelectElement ? 'change' : 'input'
+  field.dispatchEvent(new window.Event(eventName, { bubbles: true }))
+  field.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await tick()
 }
 
 async function setAriaField(label: string, value: string): Promise<void> {
   const field = container.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | null
   if (!field) throw new Error(`Field aria-label "${label}" tidak ditemukan`)
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
-    field.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+  field.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await tick()
 }
 
 function lastPost(urlSuffix: string): { url: string; body: any } {
@@ -141,14 +142,11 @@ function lastPost(urlSuffix: string): { url: string; body: any } {
 async function submitForm(formId: string): Promise<void> {
   const form = container.querySelector(`#${formId}`) as HTMLFormElement | null
   if (!form) throw new Error(`Form "${formId}" tidak ditemukan`)
-  await act(async () => {
-    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
-  })
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
   await flush()
 }
 
 beforeEach(() => {
-  ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
   customers = [{ ...customer }]
   menuItems = [{ ...menuItem }]
   orders = [{ ...draftOrder }]
@@ -159,7 +157,7 @@ beforeEach(() => {
   posts = []
   container = document.createElement('div')
   document.body.appendChild(container)
-  root = createRoot(container)
+  current = undefined
   fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method || 'GET'
@@ -219,7 +217,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  act(() => root.unmount())
+  current?.unmount()
+  current = undefined
   container.remove()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -229,7 +228,7 @@ afterEach(() => {
 // Mock di atas membaca body.__orderId bila ada — cukup per baris URL.
 describe('RevenueCycleView sesuai BAB V.pptx', () => {
   it('menampilkan tujuh tab, empat aktivitas, dan nama kafe maid', async () => {
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
 
     expect(REVENUE_VIEWS).toHaveLength(7)
@@ -242,7 +241,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
   })
 
   it('menambah pelanggan member lewat modal dan memuat ulang data', async () => {
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Menu & Pelanggan')
     await click('Tambah pelanggan')
@@ -259,7 +258,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
   })
 
   it('mencatat pesanan penjualan dengan item menu dan total otomatis', async () => {
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await click('Pesanan baru')
     await setField('Tanggal pesanan', '2026-11-22')
@@ -278,7 +277,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
   })
 
   it('alur pesanan: konfirmasi penjualan lalu catat penyajian gudang', async () => {
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Pesanan')
     await click('Konfirmasi')
@@ -291,7 +290,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
 
   it('membuat faktur tunai dari pesanan yang sudah disajikan', async () => {
     orders = [{ ...servedOrder }]
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Pesanan')
     await click('Buat faktur')
@@ -310,7 +309,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
       customer_id: 1, customer_name: 'PT Sinar Katering', customer_type: 'KORPORAT', payment_type: 'KREDIT',
       amount: 750_000, paid: 0, due_date: '2026-12-04', status: 'OPEN'
     }]
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Faktur & Piutang')
 
@@ -326,7 +325,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
       customer_id: 1, customer_name: 'PT Sinar Katering', customer_type: 'KORPORAT', payment_type: 'KREDIT',
       amount: 750_000, paid: 0, due_date: '2026-12-04', status: 'OPEN'
     }]
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Kas Masuk')
     await click('Penerimaan kas')
@@ -347,7 +346,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
   })
 
   it('jurnal kosong menampilkan pesan belum diposting', async () => {
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Jurnal')
     expect(container.textContent).toContain('Belum ada jurnal pendapatan yang diposting.')
@@ -355,7 +354,7 @@ describe('RevenueCycleView sesuai BAB V.pptx', () => {
 
   it('pengendalian: pemisahan tugas, rekonsiliasi kas mismatch, dan daftar persetujuan kredit', async () => {
     orders = [{ ...servedOrder, payment_type: 'KREDIT', credit_approved_at: null }]
-    await act(async () => { root.render(React.createElement(RevenueCycleView)) })
+    render()
     await flush()
     await openTab('Pengendalian')
 

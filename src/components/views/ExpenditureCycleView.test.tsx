@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import React, { act } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
-import { ExpenditureCycleView, EXPENDITURE_VIEWS } from './ExpenditureCycleView.jsx'
+import { mount, tick, unmount } from 'svelte'
+import Component, { EXPENDITURE_VIEWS } from './ExpenditureCycleView.svelte'
 
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+// Vitest memilih build server Svelte (mount tidak tersedia); paksa build client untuk jsdom.
+// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
+vi.mock('svelte', async () => import('../../../node_modules/svelte/src/index-client.js'))
 
 let suppliers: any[]
 let requisitions: any[]
@@ -75,14 +76,19 @@ function payloadFor(url: string): any {
 }
 
 let container: HTMLDivElement
-let root: Root
+let current: ReturnType<typeof mount> | undefined
 let fetchMock: ReturnType<typeof vi.fn>
 
-function flush(): Promise<void> {
-  return act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await Promise.resolve()
-  })
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await tick()
+  await tick()
+}
+
+/** Svelte 5 tidak bisa render ulang dengan props baru: unmount instance lama lalu mount ulang. */
+function render(props: Record<string, unknown> = {}): void {
+  if (current) unmount(current)
+  current = mount(Component, { target: container, props })
 }
 
 function button(label: string): HTMLButtonElement {
@@ -96,18 +102,14 @@ function button(label: string): HTMLButtonElement {
 async function openTab(label: string): Promise<void> {
   const entry = EXPENDITURE_VIEWS.find(([, title]) => title === label)
   if (!entry) throw new Error(`Bagian "${label}" tidak ditemukan`)
-  await act(async () => {
-    root.render(React.createElement(ExpenditureCycleView, { view: entry[0] }))
-  })
+  render({ view: entry[0] })
   await flush()
 }
 
 async function click(label: string): Promise<void> {
   const target = button(label)
   if (target.disabled) throw new Error(`Tombol "${label}" nonaktif`)
-  await act(async () => {
-    target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  })
+  target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
   await flush()
 }
 
@@ -116,35 +118,31 @@ async function setField(label: string, value: string): Promise<void> {
     .find((candidate) => candidate.querySelector('span')?.textContent?.trim() === label)
   const field = fieldLabel?.querySelector('input, select, textarea') as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null
   if (!field) throw new Error(`Field "${label}" tidak ditemukan`)
-  await act(async () => {
-    const prototype = field instanceof HTMLSelectElement
-      ? HTMLSelectElement.prototype
-      : field instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value)
-    const eventName = field instanceof HTMLSelectElement ? 'change' : 'input'
-    field.dispatchEvent(new window.Event(eventName, { bubbles: true }))
-    field.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
+  const prototype = field instanceof HTMLSelectElement
+    ? HTMLSelectElement.prototype
+    : field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value)
+  const eventName = field instanceof HTMLSelectElement ? 'change' : 'input'
+  field.dispatchEvent(new window.Event(eventName, { bubbles: true }))
+  field.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await tick()
 }
 
 async function setAriaField(label: string, value: string): Promise<void> {
   const field = container.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | null
   if (!field) throw new Error(`Field aria-label "${label}" tidak ditemukan`)
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
-    field.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+  field.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await tick()
 }
 
 /** Kirim form modal: tombol submit berada di footer (asosiasi `form=` tidak reliabel di jsdom). */
 async function submitForm(formId: string): Promise<void> {
   const form = container.querySelector(`#${formId}`) as HTMLFormElement | null
   if (!form) throw new Error(`Form "${formId}" tidak ditemukan`)
-  await act(async () => {
-    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
-  })
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
   await flush()
 }
 
@@ -155,7 +153,6 @@ function lastPost(urlSuffix: string): { url: string; body: any } {
 }
 
 beforeEach(() => {
-  ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
   suppliers = [{ ...supplier }]
   requisitions = [{ ...requisition }]
   orders = [{ ...sentPo }]
@@ -167,7 +164,6 @@ beforeEach(() => {
   posts = []
   container = document.createElement('div')
   document.body.appendChild(container)
-  root = createRoot(container)
   fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method || 'GET'
@@ -224,7 +220,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  act(() => root.unmount())
+  if (current) unmount(current)
+  current = undefined
   container.remove()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -232,7 +229,7 @@ afterEach(() => {
 
 describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
   it('menampilkan tujuh tab, lima aktivitas, dan nama kafe maid', async () => {
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
 
     expect(EXPENDITURE_VIEWS).toHaveLength(7)
@@ -245,7 +242,7 @@ describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
   })
 
   it('menambah pemasok roastery lewat modal', async () => {
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
     await openTab('Pemasok')
     await click('Tambah pemasok')
@@ -262,7 +259,7 @@ describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
   })
 
   it('mengajukan permintaan pembelian dapur dan menyetujuinya sebagai manajer', async () => {
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
     await openTab('Permintaan & PO')
     await click('Permintaan baru')
@@ -285,7 +282,7 @@ describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
 
   it('alur PO: dibuat dari permintaan disetujui, dikirim, lalu barang diterima gudang', async () => {
     requisitions = [{ ...requisition, status: 'DRAFT' }]
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
     await openTab('Permintaan & PO')
 
@@ -322,7 +319,7 @@ describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
 
   it('faktur pemasok cocok lalu dibayar keuangan dengan bukti transfer', async () => {
     orders = [{ ...sentPo, status: 'SELESAI' }]
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
     await openTab('Utang & Pembayaran')
     await click('Catat faktur')
@@ -347,7 +344,7 @@ describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
   })
 
   it('jurnal kosong menampilkan pesan belum diposting', async () => {
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
     await openTab('Jurnal')
     expect(container.textContent).toContain('Belum ada jurnal pengeluaran yang diposting.')
@@ -355,7 +352,7 @@ describe('ExpenditureCycleView sesuai BAB V.pptx', () => {
 
   it('pengendalian: pemasok belum terpercaya dan rekonsiliasi utang', async () => {
     suppliers = [{ ...supplier, is_trusted: 0 }]
-    await act(async () => { root.render(React.createElement(ExpenditureCycleView)) })
+    render()
     await flush()
     await openTab('Pengendalian')
 

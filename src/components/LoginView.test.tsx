@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import React, { act } from 'react'
-import { createRoot } from 'react-dom/client'
-import { LoginView } from './LoginView.jsx'
+import { mount, tick, unmount } from 'svelte'
+import LoginView from './LoginView.svelte'
 
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+// Vitest memilih build server Svelte (mount tidak tersedia); paksa build client untuk jsdom.
+// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
+vi.mock('svelte', async () => import('../../node_modules/svelte/src/index-client.js'))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -24,21 +25,21 @@ describe('LoginView', () => {
     const onLogin = vi.fn()
     const container = document.createElement('div')
     document.body.appendChild(container)
-    const root = createRoot(container)
+    const instance = mount(LoginView, { target: container, props: { onLogin } })
 
-    await act(async () => { root.render(React.createElement(LoginView, { onLogin })) })
     const accountButton = Array.from(container.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Bagian SDM'))
     expect(accountButton).toBeTruthy()
-    await act(async () => {
-      accountButton!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    })
+    accountButton!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await tick()
     const password = container.querySelector('input[type="password"]') as HTMLInputElement
     expect(password.value).toBe('finova2026')
 
     const submit = Array.from(container.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Masuk')) as HTMLButtonElement
-    await act(async () => { submit.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    submit.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(onLogin).toHaveBeenCalledWith(user)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -47,6 +48,6 @@ describe('LoginView', () => {
       email: 'sdm@finova.local',
       password: 'finova2026'
     })
-    act(() => root.unmount())
+    unmount(instance)
   })
 })
