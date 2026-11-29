@@ -1,10 +1,5 @@
 node_modules/
 dist/
-dist-server/
-bin/
-build/bin/
-build/windows/installer/tmp/
-release/
 coverage/
 *.log
 .env
@@ -21,10 +16,6 @@ database/*.db
 database/*.db-shm
 database/*.db-wal
 database/*.lock
-
-# Profil peramban jendela WebView2 (cache & shader) — versi Bun memakai
-# peramban sistem, entri ini disimpan untuk basis data lama.
-database/webview2/
 
 # Hasil build frontend disajikan server Bun dari disk; hanya penanda folder
 # yang di-commit.

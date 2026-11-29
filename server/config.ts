@@ -115,8 +115,3 @@ export function dataDirOf(databaseFile: string): string {
   const parent = path.dirname(databaseFile)
   return parent === '' ? '.' : parent
 }
-
-/** Folder WebView2 profil (versi Bun tidak lagi memakai WebView2, disimpan untuk kompatibilitas). */
-export function webviewUserDataDir(databaseFile: string): string {
-  return path.resolve(dataDirOf(databaseFile), 'webview2')
-}

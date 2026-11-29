@@ -84,7 +84,7 @@ bun start
 bun run start -- -no-browser
 ```
 
-`bun run build` membangun frontend ke `internal/web/dist` lalu mengompilasi `bin/finova.exe`. Tanpa biner tersebut, `bun start` menjalankan `server/index.ts` langsung dengan Bun.
+`bun run build` hanya membangun frontend ke `internal/web/dist` — tidak ada kompilasi biner `.exe`. `bun start` menjalankan `server/index.ts` langsung dengan Bun lalu membuka alamatnya di peramban.
 
 ## Testing
 
@@ -118,8 +118,7 @@ Variabel lingkungan atau `.env`:
 | --- | --- |
 | `bun run dev` | Server Bun dan Vite untuk pengembangan. |
 | `bun run build:client` | Build frontend ke `internal/web/dist`. |
-| `bun run build:server` | Kompilasi server ke `bin/finova.exe`. |
-| `bun run build` | Build frontend dan server. |
+| `bun run build` | Build frontend produksi ke `internal/web/dist`. |
 | `bun start` | Jalankan aplikasi web. |
 | `bun run db:init` | Inisialisasi database lokal. |
 | `bun run db:clean` | Hapus transaksi payroll, pendapatan, pengeluaran, jurnal tertaut, dan audit; pertahankan karyawan, pelanggan, menu, pemasok, perusahaan, akun, serta periode akuntansi. |
@@ -190,4 +189,4 @@ Endpoint non-modul lama, seperti `/api/journals`, `/api/reports`, `/api/imports`
 
 ## Catatan
 
-Data disimpan lokal di SQLite; tidak memerlukan XAMPP, phpMyAdmin, atau layanan database terpisah. Setiap peran pemisahan tugas (SDM, penggajian, akuntansi, keuangan, manajer, penjualan, gudang, pembelian) memiliki akun demo sendiri dengan sandi bersama `finova2026`; kewenangan diperiksa dari sesi login. Aplikasi desktop lama tidak diperlukan lagi dan dapat dihapus melalui Pengaturan > Aplikasi.
+Data disimpan lokal di SQLite; tidak memerlukan XAMPP, phpMyAdmin, atau layanan database terpisah. Setiap peran pemisahan tugas (SDM, penggajian, akuntansi, keuangan, manajer, penjualan, gudang, pembelian) memiliki akun demo sendiri dengan sandi bersama `finova2026`; kewenangan diperiksa dari sesi login. Finova hanya berjalan di peramban — tidak ada paket desktop, installer, atau biner mandiri.

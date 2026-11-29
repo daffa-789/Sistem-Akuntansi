@@ -168,9 +168,7 @@ let staticDirCache: { base: string; resolved: string | null } | null = null
 /**
  * Folder aset frontend, diperiksa berurutan:
  *   1. STATIC_DIR (env/flag -static) bila diisi;
- *   2. internal/web/dist relatif terhadap folder kerja (mode repo);
- *   3. internal/web/dist relatif terhadap lokasi biner (mode terpasang);
- *   4. dist/ atau web/ relatif terhadap lokasi biner (tata letak installer).
+ *   2. internal/web/dist relatif terhadap folder kerja (mode repo).
  * Kandidat pertama yang ada yang menang.
  */
 function resolveStaticDir(state: AppState): { base: string; resolved: string | null } {
@@ -181,11 +179,6 @@ function resolveStaticDir(state: AppState): { base: string; resolved: string | n
       candidates.push(path.resolve(explicit))
     }
     candidates.push(path.resolve('internal', 'web', 'dist'))
-    // Bun build --compile: process.execPath menunjuk ke biner finova.exe.
-    const exeDir = path.dirname(process.execPath)
-    candidates.push(path.join(exeDir, 'internal', 'web', 'dist'))
-    candidates.push(path.join(exeDir, 'dist'))
-    candidates.push(path.join(exeDir, 'web'))
 
     let resolved: string | null = null
     let base = candidates[0]
