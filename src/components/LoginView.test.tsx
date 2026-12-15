@@ -50,4 +50,29 @@ describe('LoginView', () => {
     })
     unmount(instance)
   })
+
+  it('menampilkan pilihan Kasir dan Administrator saja', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ user: { id: 1, name: 'Kasir', email: 'kasir@flaekis.local', role: 'KASIR' } })
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const instance = mount(LoginView, { target: container, props: { onLogin: vi.fn() } })
+
+    const buttons = Array.from(container.querySelectorAll('button'))
+    const kasir = buttons.find((button) => button.textContent?.includes('Kasir'))
+    const admin = buttons.find((button) => button.textContent?.includes('Administrator'))
+    expect(kasir).toBeTruthy()
+    expect(admin).toBeTruthy()
+    expect(buttons.filter((button) => button.className.includes('login-demo') || button.title.startsWith('Masuk sebagai'))).toHaveLength(2)
+
+    kasir!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await tick()
+    const email = container.querySelector('input[type="email"]') as HTMLInputElement
+    expect(email.value).toBe('kasir@flaekis.local')
+    unmount(instance)
+  })
 })

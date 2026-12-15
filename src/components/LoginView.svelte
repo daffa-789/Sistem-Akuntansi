@@ -3,9 +3,11 @@
   import Button from '../lib/ui/Button.svelte'
   import { request } from '../api.js'
 
-  // Hanya Administrator yang ditampilkan di layar login; akun peran lain
-  // (kasir, maid, akuntansi) tetap tersedia di server untuk pengujian peran.
+  // Dua peran yang ditampilkan: kasir untuk siklus pendapatan, administrator
+  // untuk penggajian dan laporan. Peran lain tetap ada di server untuk uji
+  // pemisahan tugas, tetapi tidak ditampilkan sebagai tombol.
   const DEMO_ACCOUNTS = [
+    ['Kasir', 'kasir@flaekis.local', 'KASIR'],
     ['Administrator', 'admin@flaekis.local', 'ADMIN']
   ]
   const DEMO_PASSWORD = 'flaekis2026'
