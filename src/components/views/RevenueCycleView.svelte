@@ -84,6 +84,8 @@
   const servicePrice = $derived(privateService ? Number(selectedService?.price || 0) : 0)
   const grandTotal = $derived(cartSubtotal + servicePrice)
   const cartCount = $derived(cart.reduce((sum, line) => sum + line.qty, 0))
+  const cartQty = $derived(new Map(cart.map((line) => [line.menu_item_id, line.qty])))
+  const qtyOf = (menuItemId) => cartQty.get(menuItemId) || 0
   const canSubmit = $derived(
     cart.length > 0 && !busy && (!privateService || Boolean(selectedService && tableId))
   )
@@ -565,21 +567,29 @@
         </div>
         <div class="menu-grid">
           {#each visibleMenu as item (item.id)}
-            <button type="button" class="menu-card" onclick={() => addItem(item)} title={`Tambah ${item.name}`}>
+            <div class="menu-card" role="button" tabindex="0" aria-label={`Tambah ${item.name}`} onclick={() => addItem(item)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); addItem(item) } }}>
               <span class="menu-photo">
                 {#if item.photo_url}
                   <img src={item.photo_url} alt={item.name} loading="lazy" />
                 {:else}
                   <span class="menu-photo-fallback"><Icon name="Coffee" size={26} /></span>
                 {/if}
-                <span class="menu-add"><Icon name="Plus" size={14} /></span>
+                {#if qtyOf(item.id) > 0}
+                  <span class="menu-qty" aria-label={`Jumlah ${item.name} di pesanan: ${qtyOf(item.id)}`}>
+                    <button type="button" aria-label={`Kurangi ${item.name}`} onclick={(event) => { event.stopPropagation(); changeQty(item.id, -1) }}><Icon name="Minus" size={12} /></button>
+                    <b>{qtyOf(item.id)}</b>
+                    <button type="button" aria-label={`Tambah ${item.name}`} onclick={(event) => { event.stopPropagation(); changeQty(item.id, 1) }}><Icon name="Plus" size={12} /></button>
+                  </span>
+                {:else}
+                  <span class="menu-add"><Icon name="Plus" size={14} /></span>
+                {/if}
               </span>
               <span class="menu-info">
                 <strong>{item.name}</strong>
                 <small>{item.description}</small>
                 <b>{money(item.unit_price)}</b>
               </span>
-            </button>
+            </div>
           {:else}
             <p class="pos-empty">Tidak ada menu yang cocok dengan pencarian.</p>
           {/each}
@@ -781,7 +791,7 @@
       </div>
       <div class="cycle-actions">
         {#if canManageMaster}
-          <Button variant="secondary" small onclick={() => (tableModal = { table_code: '', name: '', capacity: 4 })}>
+          <Button variant="secondary" small onclick={() => (tableModal = { table_code: '', name: '', capacity: 2 })}>
             <Icon name="Plus" size={14} /> Tambah meja
           </Button>
           <Button variant="secondary" small onclick={() => (maidModal = { maid_code: '', name: '', specialty: '' })}>
@@ -979,7 +989,7 @@
     <div class="cycle-form-grid">
       <label class="cycle-field"><span>Kode meja</span><input class="input" placeholder="P5" bind:value={tableModal.table_code} /></label>
       <label class="cycle-field"><span>Nama meja</span><input class="input" placeholder="Meja Lavender" bind:value={tableModal.name} /></label>
-      <label class="cycle-field"><span>Kapasitas</span><input class="input" type="number" min="1" max="20" bind:value={tableModal.capacity} /></label>
+      <label class="cycle-field"><span>Kapasitas</span><input class="input" type="number" min="1" max="2" bind:value={tableModal.capacity} /></label>
     </div>
     <div class="modal-actions">
       <Button variant="secondary" onclick={() => (tableModal = null)}>Batal</Button>

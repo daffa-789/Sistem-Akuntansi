@@ -118,8 +118,20 @@ describe('Db.bootstrap', () => {
       (db.connection.query(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c
     expect(count('revenue_menu_items')).toBe(10)
     expect(count('revenue_privacy_tables')).toBe(4)
+    const capacities = (
+      db.connection.query('SELECT capacity FROM revenue_privacy_tables ORDER BY table_code').all() as Array<{
+        capacity: number
+      }>
+    ).map((row) => row.capacity)
+    expect(capacities).toEqual([2, 2, 2, 2])
     expect(count('revenue_maids')).toBe(4)
     expect(count('revenue_private_services')).toBe(3)
+    const serviceNames = (
+      db.connection.query('SELECT name FROM revenue_private_services ORDER BY service_code').all() as Array<{
+        name: string
+      }>
+    ).map((row) => row.name)
+    expect(serviceNames).toEqual(['Time with Maid', 'Private Room Session', 'Birthday Surprise'])
   })
 })
 

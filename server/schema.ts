@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS revenue_privacy_tables (
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   table_code TEXT NOT NULL,
   name TEXT NOT NULL,
-  capacity INTEGER NOT NULL DEFAULT 4,
+  capacity INTEGER NOT NULL DEFAULT 2,
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),

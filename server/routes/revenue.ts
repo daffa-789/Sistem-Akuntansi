@@ -344,9 +344,9 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       const name = strField(body, 'name')
       if (!code) throw AppError.badRequest('Kode meja wajib diisi.')
       if (!name) throw AppError.badRequest('Nama meja wajib diisi.')
-      const capacity = numField(body, 'capacity', 4)
-      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 20) {
-        throw AppError.badRequest('Kapasitas meja harus bilangan bulat 1 sampai 20.')
+      const capacity = numField(body, 'capacity', 2)
+      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 2) {
+        throw AppError.badRequest('Kapasitas meja privasi maksimal 2 kursi.')
       }
       const exists = db
         .query('SELECT id FROM revenue_privacy_tables WHERE company_id = ? AND table_code = ?')

@@ -45,9 +45,9 @@ export const SEED_MENU = [
 ] as const
 
 export const SEED_TABLES = [
-  ['P1', 'Meja Sakura', 4],
-  ['P2', 'Meja Mochi', 4],
-  ['P3', 'Meja Hanami', 6],
+  ['P1', 'Meja Sakura', 2],
+  ['P2', 'Meja Mochi', 2],
+  ['P3', 'Meja Hanami', 2],
   ['P4', 'Meja Kawaii', 2]
 ] as const
 
@@ -59,7 +59,7 @@ export const SEED_MAIDS = [
 ] as const
 
 export const SEED_SERVICES = [
-  ['PS-01', 'Tea Time with Maid', 'Sesi kebersamaan santai bersama maid selama 30 menit.', 30, 75000],
+  ['PS-01', 'Time with Maid', 'Sesi kebersamaan santai bersama maid selama 30 menit.', 30, 75000],
   ['PS-02', 'Private Room Session', 'Layanan maid privat di meja privasi selama 60 menit.', 60, 140000],
   ['PS-03', 'Birthday Surprise', 'Perayaan ulang tahun privat bersama maid selama 90 menit.', 90, 210000]
 ] as const
@@ -171,6 +171,15 @@ export class Db {
           )
         }
       }
+      // Layanan privat adalah untuk dua kursi. Rapikan kapasitas data lama
+      // yang masih memakai 4/6 kursi (idempoten, hanya meja bawaan).
+      for (const [code] of SEED_TABLES) {
+        this.db.run(
+          `UPDATE revenue_privacy_tables SET capacity = 2, updated_at = datetime('now','localtime')
+           WHERE company_id = ? AND table_code = ? AND capacity <> 2`,
+          [companyId, code]
+        )
+      }
       if (count('revenue_maids') === 0) {
         for (const [code, name, specialty] of SEED_MAIDS) {
           this.db.run(
@@ -188,6 +197,14 @@ export class Db {
             [companyId, code, name, description, duration, price]
           )
         }
+      }
+      // Nama layanan bawaan diperbarui di database yang sudah ada (idempoten).
+      for (const [code, name] of SEED_SERVICES) {
+        this.db.run(
+          `UPDATE revenue_private_services SET name = ?, updated_at = datetime('now','localtime')
+           WHERE company_id = ? AND service_code = ? AND name <> ?`,
+          [name, companyId, code, name]
+        )
       }
 
       // Periode akuntansi tahun berjalan dan tahun berikutnya.
