@@ -86,7 +86,7 @@ function journalLines(journalId: number): Array<{ code: string; debit: number; c
 beforeEach(async () => {
   databaseSequence += 1
   databaseFile = path.join(scratch, `revenue-${databaseSequence}.sqlite`)
-  app = createFinovaApp({ databaseFile, port: 0 })
+  app = createFinovaApp({ databaseFile, port: 0, menuPhotoDir: path.join(scratch, 'menu-photos') })
   base = `http://127.0.0.1:${app.start()}`
   await loginAs('KASIR')
 })
@@ -118,7 +118,51 @@ describe('data induk kasir', () => {
     expect(service).toHaveLength(3)
   })
 
-  it('hanya administrator yang boleh menambah menu', async () => {
+  it('mengunggah foto menu ke folder proyek dan menyajikannya kembali', async () => {
+    const form = new FormData()
+    form.append('file', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'foto-menu.jpg', { type: 'image/jpeg' }))
+    const uploaded = await fetch(base + '/api/revenue/menu-photos', {
+      method: 'POST',
+      headers: { Cookie: sessionCookie },
+      body: form
+    })
+    expect(uploaded.status).toBe(201)
+    const { photo_url: photoUrl } = (await uploaded.json()) as { photo_url: string }
+    expect(photoUrl).toMatch(/^\/menu\/menu-[\w-]+\.jpg$/)
+    expect(fs.existsSync(path.join(scratch, 'menu-photos', path.basename(photoUrl)))).toBe(true)
+
+    const served = await fetch(base + photoUrl)
+    expect(served.status).toBe(200)
+    expect(served.headers.get('content-type')).toContain('image/jpeg')
+
+    const created = await api('POST', '/api/revenue/menu-items', {
+      item_code: 'XX-02',
+      name: 'Menu Berfoto',
+      category: 'MINUMAN',
+      unit_price: 18_000,
+      photo_url: photoUrl
+    })
+    expect(created.status).toBe(201)
+    const saved = (await menuItems()).find((item) => item.item_code === 'XX-02')
+    expect(saved.photo_url).toBe(photoUrl)
+    expect(Number(saved.unit_price)).toBe(18_000)
+
+    // Peran selain administrator/kasir ditolak.
+    await loginAs('MAID')
+    const denied = await fetch(base + '/api/revenue/menu-photos', {
+      method: 'POST',
+      headers: { Cookie: sessionCookie },
+      body: (() => {
+        const deniedForm = new FormData()
+        deniedForm.append('file', new File([new Uint8Array([1, 2, 3])], 'x.png', { type: 'image/png' }))
+        return deniedForm
+      })()
+    })
+    expect(denied.status).toBe(422)
+  })
+
+  it('hanya administrator dan kasir yang boleh menambah menu', async () => {
+    await loginAs('MAID')
     expectBadRequest(
       await api('POST', '/api/revenue/menu-items', {
         item_code: 'XX-01',
@@ -126,9 +170,9 @@ describe('data induk kasir', () => {
         category: 'MINUMAN',
         unit_price: 10_000
       }),
-      'Data menu dikelola oleh administrator.'
+      'Data menu dikelola oleh administrator atau kasir.'
     )
-    await loginAs('ADMIN')
+    await loginAs('KASIR')
     const created = await api('POST', '/api/revenue/menu-items', {
       item_code: 'XX-01',
       name: 'Menu Uji',
@@ -380,6 +424,42 @@ describe('layanan maid privat', () => {
         maid_id: maid[0].id
       }),
       'hanya tersedia untuk makan di tempat'
+    )
+  })
+})
+
+describe('otorisasi data perusahaan dan periode akuntansi', () => {
+  it('hanya administrator dan kasir yang boleh mengubah perusahaan atau menambah periode', async () => {
+    await loginAs('MAID')
+    expectBadRequest(
+      await api('PUT', '/api/company', { name: 'Diubah Maid' }),
+      'administrator atau kasir'
+    )
+    expectBadRequest(
+      await api('POST', '/api/periods', {
+        name: 'Periode Maid',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31'
+      }),
+      'administrator atau kasir'
+    )
+    await loginAs('KASIR')
+    expect((await api('PUT', '/api/company', { name: 'Flakies Kediri' })).status).toBe(200)
+    expectBadRequest(
+      await api('POST', '/api/periods', {
+        name: 'Periode Invalid',
+        startDate: '2026-13-99',
+        endDate: 'zzz'
+      }),
+      'rentang tanggal periode tidak valid'
+    )
+    expectBadRequest(
+      await api('POST', '/api/periods', {
+        name: 'Periode Tumpang',
+        startDate: '2026-12-02',
+        endDate: '2026-12-20'
+      }),
+      'tumpang tindih'
     )
   })
 })

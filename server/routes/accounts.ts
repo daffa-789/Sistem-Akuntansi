@@ -1,9 +1,22 @@
 import { AppError } from '../errors'
 import { readJson, strField, type AppState, type Ctx } from '../http/router'
 
+const MASTER_ROLES = ['ADMIN', 'KASIR']
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function isValidDate(value: string): boolean {
+  if (!DATE_RE.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
 export function accountsRoutes(
   state: AppState
 ): Array<[string, string, (ctx: Ctx) => Response | Promise<Response>]> {
+  function assertMaster(ctx: Ctx, message: string): void {
+    if (!ctx.user || !MASTER_ROLES.includes(ctx.user.role)) throw AppError.badRequest(message)
+  }
+
   return [
     ['GET', '/api/company', async () => {
       const company = state.db.connection
@@ -16,6 +29,7 @@ export function accountsRoutes(
     }],
 
     ['PUT', '/api/company', async (ctx) => {
+      assertMaster(ctx, 'Data perusahaan diubah oleh administrator atau kasir.')
       const body = await readJson(ctx.req)
       const name = strField(body, 'name')
       if (name === '') throw AppError.badRequest('Nama perusahaan wajib diisi.')
@@ -27,6 +41,9 @@ export function accountsRoutes(
       let fiscalYearStart = 1
       if (typeof fiscalYearStartRaw === 'number' && Number.isFinite(fiscalYearStartRaw)) {
         fiscalYearStart = Math.trunc(fiscalYearStartRaw)
+      }
+      if (fiscalYearStart < 1 || fiscalYearStart > 12) {
+        throw AppError.badRequest('Bulan awal tahun fiskal harus 1 sampai 12.')
       }
 
       state.db.connection.run(
@@ -86,13 +103,20 @@ export function accountsRoutes(
     }],
 
     ['POST', '/api/periods', async (ctx) => {
+      assertMaster(ctx, 'Periode akuntansi ditambahkan oleh administrator atau kasir.')
       const body = await readJson(ctx.req)
       const name = strField(body, 'name')
       const startDate = strField(body, 'startDate')
       const endDate = strField(body, 'endDate')
-      if (name === '' || startDate === '' || endDate === '' || startDate > endDate) {
+      if (name === '' || !isValidDate(startDate) || !isValidDate(endDate) || startDate > endDate) {
         throw AppError.badRequest('Nama dan rentang tanggal periode tidak valid.')
       }
+      const overlap = state.db.connection
+        .query(
+          'SELECT id FROM accounting_periods WHERE company_id = ? AND start_date <= ? AND end_date >= ? LIMIT 1'
+        )
+        .get(state.config.companyId, endDate, startDate)
+      if (overlap) throw AppError.badRequest('Rentang periode tumpang tindih dengan periode lain.')
       const info = state.db.connection.run(
         'INSERT INTO accounting_periods (company_id, name, start_date, end_date) VALUES (?, ?, ?, ?)',
         [state.config.companyId, name, startDate, endDate]

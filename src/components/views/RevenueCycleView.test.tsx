@@ -143,6 +143,17 @@ async function selectMaid(value: string): Promise<HTMLSelectElement> {
   return field
 }
 
+async function fillField(label: string, value: string): Promise<void> {
+  const wrapper = Array.from(container.querySelectorAll('label')).find(
+    (labelEl) => labelEl.querySelector('span')?.textContent?.trim() === label
+  )
+  const field = wrapper?.querySelector('input, select, textarea') as HTMLInputElement | null
+  if (!field) throw new Error(`Field "${label}" tidak ditemukan`)
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+  field.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await flush()
+}
+
 beforeEach(() => {
   ordersState = []
   notify = vi.fn()
@@ -154,6 +165,12 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method || 'GET'
+    if (method === 'POST' && url === '/api/revenue/menu-photos') {
+      return { ok: true, status: 201, json: async () => ({ photo_url: '/menu/menu-test.jpg' }) }
+    }
+    if (method === 'POST' && url === '/api/revenue/menu-items') {
+      return { ok: true, status: 201, json: async () => ({ id: 3 }) }
+    }
     if (method === 'POST' && url === '/api/revenue/orders') {
       return {
         ok: true,
@@ -294,8 +311,7 @@ describe('RevenueCycleView', () => {
     expect(cards.find((card) => card.text.includes('Yuki'))?.className).toContain('is-done')
   })
 
-  it('membuka kwitansi setelah pembayaran dan menyediakan cetak ulang dari kartu serta detail', async () => {
-    ordersState = [dilayaniOrder, servedOrder, paidOrder]
+  it('membuka kwitansi setelah pembayaran dan menyediakan cetak ulang dari kartu serta detail', async () => {    ordersState = [dilayaniOrder, servedOrder, paidOrder]
     render({ view: 'pesanan' })
     await flush()
 
@@ -339,5 +355,44 @@ describe('RevenueCycleView', () => {
     expect(reprint).toBeTruthy()
     expect(reprint.textContent).toContain('FJ-202612-001')
     expect(container.querySelector('.modal:not(.receipt-modal)')).toBeNull()
+  })
+
+  it('menambah menu dengan harga dan mengunggah foto dari komputer', async () => {
+    render({ view: 'menu' })
+    await flush()
+
+    await click('Tambah menu')
+    await fillField('Kode menu', 'MN-01')
+    await fillField('Nama menu', 'Matcha Latte')
+    await fillField('Harga (Rp)', '24000')
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    expect(fileInput).toBeTruthy()
+    const file = new File(['foto'], 'matcha.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    fileInput.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await flush()
+
+    await click('Simpan menu')
+
+    const photoCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/revenue/menu-photos' && (init as RequestInit)?.method === 'POST'
+    )
+    expect(photoCall).toBeTruthy()
+    const photoBody = (photoCall as [string, RequestInit])[1].body
+    expect(photoBody instanceof FormData).toBe(true)
+    expect((photoBody as FormData).get('file')).toBeTruthy()
+
+    const createCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/revenue/menu-items' && (init as RequestInit)?.method === 'POST'
+    )
+    expect(createCall).toBeTruthy()
+    const payload = JSON.parse(String((createCall as [string, RequestInit])[1].body))
+    expect(payload).toMatchObject({
+      item_code: 'MN-01',
+      name: 'Matcha Latte',
+      unit_price: 24000,
+      photo_url: '/menu/menu-test.jpg'
+    })
   })
 })

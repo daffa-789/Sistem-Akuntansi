@@ -120,6 +120,10 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     return ctx.user
   }
 
+  function assertMaster(ctx: Ctx, message: string): void {
+    if (!['ADMIN', 'KASIR'].includes(actorOf(ctx).role)) throw AppError.badRequest(message)
+  }
+
   function audit(ctx: Ctx, entityType: string, entityId: number | null, action: string, details: unknown): void {
     state.db.audit(companyId, actorOf(ctx).id, entityType, entityId, action, details)
   }
@@ -539,6 +543,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['POST', '/api/payroll/employees', async (ctx) => {
+      assertMaster(ctx, 'Data induk karyawan dikelola oleh administrator atau kasir.')
       const body = await readJson(ctx.req)
       validateEmployee(body)
       const department = strField(body, 'department')
@@ -710,6 +715,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['POST', '/api/payroll/periods', async (ctx) => {
+      assertMaster(ctx, 'Periode gaji dikelola oleh administrator atau kasir.')
       const body = await readJson(ctx.req)
       const period = strField(body, 'period')
       if (!PERIOD_RE.test(period)) throw AppError.badRequest('Periode harus berformat YYYY-MM.')
@@ -976,6 +982,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['POST', '/api/payroll/periods/:id/documents', async (ctx) => {
+      assertMaster(ctx, 'Dokumen penggajian dikelola oleh administrator atau kasir.')
       const period = periodOf(intParam(ctx, 'id'))
       if (period.status === 'PAID') throw AppError.badRequest('Periode sudah dibayar; dokumen tidak dapat diubah.')
       const body = await readJson(ctx.req)
@@ -1004,6 +1011,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['DELETE', '/api/payroll/documents/:id', (ctx) => {
+      assertMaster(ctx, 'Dokumen penggajian dikelola oleh administrator atau kasir.')
       const id = intParam(ctx, 'id')
       const row = documentOf(id)
       const period = periodOf(Number(row.period_id))
@@ -1015,6 +1023,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['POST', '/api/payroll/documents/:id/file', async (ctx) => {
+      assertMaster(ctx, 'Berkas dokumen penggajian dikelola oleh administrator atau kasir.')
       const id = intParam(ctx, 'id')
       const row = documentOf(id)
       const period = periodOf(Number(row.period_id))
@@ -1079,6 +1088,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['DELETE', '/api/payroll/documents/:id/file', (ctx) => {
+      assertMaster(ctx, 'Berkas dokumen penggajian dikelola oleh administrator atau kasir.')
       const id = intParam(ctx, 'id')
       const row = documentOf(id)
       const period = periodOf(Number(row.period_id))
@@ -1170,6 +1180,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['PUT', '/api/payroll/periods/:id/inputs/:employeeId', async (ctx) => {
+      assertMaster(ctx, 'Input kehadiran dikelola oleh administrator atau kasir.')
       const periodId = intParam(ctx, 'id')
       const employeeId = intParam(ctx, 'employeeId')
       const period = periodOf(periodId)
@@ -1219,6 +1230,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['POST', '/api/payroll/periods/:id/run', (ctx) => {
+      assertMaster(ctx, 'Perhitungan gaji dilakukan oleh administrator atau kasir.')
       const period = periodOf(intParam(ctx, 'id'))
       if (period.status !== 'DRAFT') throw AppError.badRequest('Periode sudah diproses dan tidak dapat dihitung ulang.')
       const employees = activeEmployeesOf(period)

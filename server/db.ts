@@ -58,6 +58,14 @@ export const SEED_MAIDS = [
   ['M004', 'Hana', 'Anggun dan sabar']
 ] as const
 
+/** Data karyawan awal: hanya maid, namanya sama dengan SEED_MAIDS agar modul pendapatan & penggajian sesuai. */
+export const SEED_EMPLOYEES = [
+  ['PEL-MAI-001', 'Sakura', 'Pelayanan', 'Maid', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
+  ['PEL-MAI-002', 'Mochi', 'Pelayanan', 'Maid', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
+  ['PEL-MAI-003', 'Yuki', 'Pelayanan', 'Maid', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
+  ['PEL-MAI-004', 'Hana', 'Pelayanan', 'Maid', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804']
+] as const
+
 export const SEED_SERVICES = [
   ['PS-01', 'Time with Maid', 'Sesi kebersamaan santai bersama maid selama 30 menit.', 30, 75000],
   ['PS-02', 'Private Room Session', 'Layanan maid privat di meja privasi selama 60 menit.', 60, 140000],
@@ -213,6 +221,23 @@ export class Db {
           this.db.run(
             'INSERT INTO revenue_maids (company_id, maid_code, name, specialty) VALUES (?, ?, ?, ?)',
             [companyId, code, name, specialty]
+          )
+        }
+      }
+      if (count('payroll_employees') === 0) {
+        for (const [
+          code, name, department, position, employment, joinDate,
+          basicSalary, fixedAllowance, bankName, bankAccount
+        ] of SEED_EMPLOYEES) {
+          this.db.run(
+            `INSERT INTO payroll_employees
+              (company_id, employee_code, name, department, position, employment_type, status,
+               join_date, bank_name, bank_account, basic_salary, fixed_allowance)
+             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)`,
+            [
+              companyId, code, name, department, position, employment, joinDate,
+              bankName, bankAccount, basicSalary, fixedAllowance
+            ]
           )
         }
       }

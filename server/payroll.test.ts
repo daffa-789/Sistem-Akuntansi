@@ -206,6 +206,8 @@ beforeEach(async () => {
   employeeSequence = 0
   databaseFile = path.join(scratch, `payroll-${databaseSequence}.sqlite`)
   app = createFinovaApp({ databaseFile, port: 0 })
+  // Tes payroll memakai data karyawan buatan sendiri; kosongkan seed 4 maid dari bootstrap.
+  app.db.connection.run('DELETE FROM payroll_employees')
   base = `http://127.0.0.1:${app.start()}`
   await loginAs('ADMIN')
 })
@@ -1304,6 +1306,53 @@ describe('API siklus penggajian', () => {
     expect((await api('DELETE', `/api/payroll/documents/${documentId}/file`)).status).toBe(200)
     const after = await api('GET', `/api/payroll/periods/${periodId}/documents`)
     expect(after.payload.documents.find((item: any) => item.doc_type === 'PAYSLIP').file_name).toBeNull()
+  })
+
+  it('menolak peran selain administrator dan kasir pada endpoint tulis payroll', async () => {
+    const employeeId = await createEmployee({ name: 'Karyawan Kasir' })
+    const periodId = await createPeriod(`${year}-08`)
+    await putInput(periodId, employeeId)
+
+    await loginAs('MAID')
+    expectBadRequest(
+      await api('POST', '/api/payroll/employees', {
+        name: 'Karyawan Maid',
+        department: 'Pelayanan',
+        position: 'Maid',
+        join_date: `${year}-01-01`,
+        basic_salary: 1_000_000
+      }),
+      'administrator atau kasir'
+    )
+    expectBadRequest(
+      await api('POST', '/api/payroll/periods', { period: `${year}-09` }),
+      'administrator atau kasir'
+    )
+    expectBadRequest(
+      await api('PUT', `/api/payroll/periods/${periodId}/inputs/${employeeId}`, {
+        absent_days: 0,
+        late_minutes: 0,
+        thr_amount: 0,
+        other_allowance: 0,
+        other_deduction: 0
+      }),
+      'administrator atau kasir'
+    )
+    expectBadRequest(
+      await api('POST', `/api/payroll/periods/${periodId}/run`),
+      'administrator atau kasir'
+    )
+
+    await loginAs('KASIR')
+    const created = await api('POST', '/api/payroll/employees', {
+      name: 'Karyawan Kedua',
+      department: 'Pelayanan',
+      position: 'Maid',
+      join_date: `${year}-01-01`,
+      basic_salary: 2_000_000
+    })
+    expect(created.status).toBe(201)
+    await loginAs('ADMIN')
   })
 
   it('mencatat keterlambatan tanpa mengubah gaji bersih', async () => {

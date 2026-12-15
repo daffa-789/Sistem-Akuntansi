@@ -153,6 +153,7 @@ const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
@@ -224,6 +225,26 @@ export async function serveStaticFromDir(
 ): Promise<Response> {
   const { base, resolved } = resolveStaticDir(state)
   const relative = pathname.replace(/^\/+/, '')
+
+  // Foto menu yang diunggah tersimpan di folder proyek (default public/menu),
+  // sehingga tetap tersedia tanpa menunggu build ulang frontend.
+  if (relative.startsWith('menu/')) {
+    const photoDir = path.resolve(state.config.menuPhotoDir)
+    const photoTarget = path.resolve(photoDir, relative.slice('menu/'.length))
+    if (
+      photoTarget.startsWith(photoDir + path.sep) &&
+      fs.existsSync(photoTarget) &&
+      fs.statSync(photoTarget).isFile()
+    ) {
+      const ext = path.extname(photoTarget).toLowerCase()
+      return new Response(Bun.file(photoTarget), {
+        headers: {
+          'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
+          'Cache-Control': 'no-cache'
+        }
+      })
+    }
+  }
 
   if (resolved && relative) {
     // Cegah path traversal: hasil join harus tetap berada di dalam folder aset.

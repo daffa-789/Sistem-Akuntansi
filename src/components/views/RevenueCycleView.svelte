@@ -74,6 +74,9 @@
   let detail = $state(null)
   let receipt = $state(null)
   let menuModal = $state(null)
+  let menuPhotoFile = $state(null)
+  let menuPhotoPreview = $state('')
+  let menuPhotoInput = $state(null)
   let tableModal = $state(null)
   let maidModal = $state(null)
 
@@ -115,6 +118,7 @@
       .reduce((sum, order) => sum + Number(order.total || 0), 0)
   )
   const canManageMaster = $derived(user?.role === 'ADMIN')
+  const canManageMenu = $derived(['ADMIN', 'KASIR'].includes(user?.role))
 
   onMount(() => {
     load()
@@ -355,7 +359,16 @@
     }
   }
 
+  function releaseMenuPreview() {
+    if (menuPhotoPreview && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(menuPhotoPreview)
+    }
+    menuPhotoPreview = ''
+  }
+
   function openMenuModal(item = null) {
+    releaseMenuPreview()
+    menuPhotoFile = null
     menuModal = item
       ? {
           id: item.id,
@@ -370,28 +383,62 @@
       : { id: null, item_code: '', name: '', category: 'SALTBREAD', description: '', unit_price: 15000, photo_url: '', is_active: true }
   }
 
+  function closeMenuModal() {
+    releaseMenuPreview()
+    menuPhotoFile = null
+    menuModal = null
+  }
+
+  function pickMenuPhoto(event) {
+    const file = event.currentTarget.files?.[0] || null
+    releaseMenuPreview()
+    menuPhotoFile = file
+    if (file && typeof URL.createObjectURL === 'function') {
+      menuPhotoPreview = URL.createObjectURL(file)
+    }
+  }
+
+  function removeMenuPhoto() {
+    releaseMenuPreview()
+    menuPhotoFile = null
+    if (menuPhotoInput) menuPhotoInput.value = ''
+    if (menuModal) menuModal = { ...menuModal, photo_url: '' }
+  }
+
   async function saveMenu() {
     if (!menuModal) return
     if (!menuModal.name.trim()) {
       notify('Nama menu wajib diisi.', true)
       return
     }
+    const price = Number(menuModal.unit_price)
+    if (!Number.isFinite(price) || price < 0) {
+      notify('Harga menu tidak boleh negatif.', true)
+      return
+    }
     busy = true
     try {
+      let photoUrl = menuModal.photo_url || ''
+      if (menuPhotoFile) {
+        const form = new FormData()
+        form.append('file', menuPhotoFile)
+        const upload = await request('/api/revenue/menu-photos', { method: 'POST', body: form })
+        photoUrl = upload.photo_url
+      }
+      const body = {
+        ...menuModal,
+        unit_price: price,
+        photo_url: photoUrl,
+        is_active: menuModal.is_active ? 1 : 0
+      }
       if (menuModal.id) {
-        await request(`/api/revenue/menu-items/${menuModal.id}`, {
-          method: 'PUT',
-          body: { ...menuModal, is_active: menuModal.is_active ? 1 : 0 }
-        })
+        await request(`/api/revenue/menu-items/${menuModal.id}`, { method: 'PUT', body })
         notify(`Menu ${menuModal.name} diperbarui.`)
       } else {
-        await request('/api/revenue/menu-items', {
-          method: 'POST',
-          body: { ...menuModal, unit_price: Number(menuModal.unit_price || 0) }
-        })
+        await request('/api/revenue/menu-items', { method: 'POST', body })
         notify(`Menu ${menuModal.name} ditambahkan.`)
       }
-      menuModal = null
+      closeMenuModal()
       await load(true)
     } catch (error) {
       notify(error?.message || 'Gagal menyimpan menu.', true)
@@ -959,12 +1006,12 @@
         <div class="cycle-kicker"><span>MENU &amp; FOTO</span><i></i>Flakies Kediri</div>
         <h1 class="page-title">Menu &amp; Foto Produk</h1>
         <p class="page-copy">
-          Menu Flakies beserta foto produk dari Instagram @flakies.co. Harga dan ketersediaan dapat
-          diubah administrator.
+          Menu Flakies beserta foto produknya. Administrator atau kasir dapat menambah menu, mengunggah
+          foto makanan dari komputer, dan mengubah harga.
         </p>
       </div>
       <div class="cycle-actions">
-        {#if canManageMaster}
+        {#if canManageMenu}
           <Button small onclick={() => openMenuModal(null)}><Icon name="Plus" size={14} /> Tambah menu</Button>
         {/if}
       </div>
@@ -986,7 +1033,7 @@
             <small>{item.description}</small>
             <span class="menu-foot">
               <b>{money(item.unit_price)}</b>
-              {#if canManageMaster}
+              {#if canManageMenu}
                 <Button variant="secondary" small onclick={() => openMenuModal(item)}><Icon name="Pencil" size={13} /> Ubah</Button>
               {/if}
             </span>
@@ -1134,7 +1181,7 @@
 {/if}
 
 {#if menuModal}
-  <Modal title={menuModal.id ? 'Ubah menu' : 'Tambah menu'} onClose={() => (menuModal = null)} maxWidth="640px">
+  <Modal title={menuModal.id ? 'Ubah menu' : 'Tambah menu'} onClose={closeMenuModal} maxWidth="640px">
     <div class="cycle-form-grid">
       {#if !menuModal.id}
         <label class="cycle-field"><span>Kode menu</span><input class="input" placeholder="SB-07" bind:value={menuModal.item_code} /></label>
@@ -1148,11 +1195,34 @@
       </label>
       <label class="cycle-field"><span>Harga (Rp)</span><input class="input" type="number" min="0" step="500" bind:value={menuModal.unit_price} /></label>
       <label class="cycle-field cycle-field-wide"><span>Deskripsi singkat</span><input class="input" bind:value={menuModal.description} /></label>
-      <label class="cycle-field cycle-field-wide"><span>URL foto (mis. /menu/saltbread-butterplain.jpg)</span><input class="input" bind:value={menuModal.photo_url} /></label>
+      <div class="cycle-field cycle-field-wide">
+        <span>Foto produk (pilih dari komputer)</span>
+        <div class="menu-photo-upload">
+          {#if menuPhotoPreview || menuModal.photo_url}
+            <img class="menu-photo-preview" src={menuPhotoPreview || menuModal.photo_url} alt="Pratinjau foto menu" />
+          {:else}
+            <span class="menu-photo-preview menu-photo-empty"><Icon name="Coffee" size={24} /></span>
+          {/if}
+          <div class="menu-photo-controls">
+            <input
+              bind:this={menuPhotoInput}
+              class="menu-photo-input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              aria-label="Pilih foto menu dari komputer"
+              onchange={pickMenuPhoto}
+            />
+            <small>{menuPhotoFile ? menuPhotoFile.name : 'JPG, PNG, WEBP, atau GIF — maksimal 5 MB. Foto disimpan di folder proyek.'}</small>
+            {#if menuPhotoPreview || menuModal.photo_url}
+              <Button variant="ghost" small type="button" onclick={removeMenuPhoto}><Icon name="X" size={13} /> Hapus foto</Button>
+            {/if}
+          </div>
+        </div>
+      </div>
       <label class="cycle-field cycle-field-wide"><span><input type="checkbox" checked={menuModal.is_active} onchange={(event) => (menuModal.is_active = event.currentTarget.checked)} /> &nbsp;Menu aktif dijual</span></label>
     </div>
     <div class="modal-actions">
-      <Button variant="secondary" onclick={() => (menuModal = null)}>Batal</Button>
+      <Button variant="secondary" onclick={closeMenuModal}>Batal</Button>
       <Button disabled={busy} onclick={saveMenu}>{busy ? 'Menyimpan…' : 'Simpan menu'}</Button>
     </div>
   </Modal>

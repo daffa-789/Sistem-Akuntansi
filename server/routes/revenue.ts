@@ -5,6 +5,9 @@
 //   -> tugaskan maid -> konfirmasi maid masuk melayani
 //   -> layanan selesai (meja privasi otomatis ter-uncheck / tersedia)
 //   -> bayar (faktur + jurnal pendapatan diposting ke buku besar).
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { AppError } from '../errors'
 import { assertBalanced, roundMoney, type AmountedLine } from '../domain'
 import {
@@ -25,6 +28,9 @@ type Handler = (ctx: Ctx) => Response | Promise<Response>
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ACTIVE_SQL = "('MENUNGGU','DITUGASKAN','DILAYANI')"
+const MAX_MENU_PHOTO_BYTES = 5 * 1024 * 1024
+const MENU_PHOTO_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif'])
+const MASTER_ROLES = ['ADMIN', 'KASIR']
 
 const STATUS_LABEL: Record<string, string> = {
   MENUNGGU: 'Menunggu',
@@ -282,7 +288,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['POST', '/api/revenue/menu-items', async (ctx) => {
-      assertRole(ctx, ['ADMIN'], 'Data menu dikelola oleh administrator.')
+      assertRole(ctx, MASTER_ROLES, 'Data menu dikelola oleh administrator atau kasir.')
       const body = await readJson(ctx.req)
       const code = strField(body, 'item_code').toUpperCase()
       const name = strField(body, 'name')
@@ -307,7 +313,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['PUT', '/api/revenue/menu-items/:id', async (ctx) => {
-      assertRole(ctx, ['ADMIN'], 'Data menu dikelola oleh administrator.')
+      assertRole(ctx, MASTER_ROLES, 'Data menu dikelola oleh administrator atau kasir.')
       const menu = menuOf(intParam(ctx, 'id'))
       const body = await readJson(ctx.req)
       const name = strField(body, 'name')
@@ -332,6 +338,27 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       )
       audit(ctx, 'REVENUE_MENU', menu.id, 'UPDATED', { code: menu.item_code, name })
       return Response.json({ ok: true })
+    }],
+
+    ['POST', '/api/revenue/menu-photos', async (ctx) => {
+      assertRole(ctx, MASTER_ROLES, 'Foto menu diunggah oleh administrator atau kasir.')
+      const form = await ctx.req.formData().catch(() => null)
+      const file = form?.get('file')
+      if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
+        throw AppError.badRequest('Pilih foto menu terlebih dahulu.')
+      }
+      if (file.size === 0) throw AppError.badRequest('Berkas foto kosong.')
+      if (file.size > MAX_MENU_PHOTO_BYTES) throw AppError.badRequest('Ukuran foto maksimal 5 MB.')
+      const ext = path.extname(String(file.name || '')).toLowerCase()
+      if (!MENU_PHOTO_EXT.has(ext)) {
+        throw AppError.badRequest('Format foto harus JPG, PNG, WEBP, atau GIF.')
+      }
+      const filename = `menu-${randomUUID()}${ext}`
+      const dir = path.resolve(state.config.menuPhotoDir)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, filename), Buffer.from(await file.arrayBuffer()))
+      audit(ctx, 'REVENUE_MENU_PHOTO', null, 'UPLOADED', { filename, size: file.size })
+      return Response.json({ photo_url: `/menu/${filename}` }, { status: 201 })
     }],
 
     ['GET', '/api/revenue/privacy-tables', () => {

@@ -15,6 +15,8 @@ export interface Config {
   companyName: string
   operatorName: string
   staticDir: string | null
+  /** Folder foto menu yang diunggah kasir/admin (default: public/menu di folder proyek). */
+  menuPhotoDir: string
   companyId: number
   version: string
 }
@@ -45,6 +47,7 @@ export function loadConfig(): Config {
     companyName: getVar('COMPANY_NAME') ?? 'Flakies Kediri',
     operatorName: getVar('OPERATOR_NAME') ?? 'Operator',
     staticDir: getVar('STATIC_DIR'),
+    menuPhotoDir: path.resolve(getVar('MENU_PHOTO_DIR') || path.join('public', 'menu')),
     companyId: 1,
     version: readVersion()
   }

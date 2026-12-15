@@ -1059,6 +1059,14 @@ select.input {
   .cycle-journal-head { align-items: flex-start; flex-direction: column; gap: 5px; }
 }
 
+/* ============================== UNGGAH FOTO MENU ============================== */
+.menu-photo-upload { display: flex; align-items: flex-start; gap: 12px; }
+.menu-photo-preview { width: 96px; height: 96px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); object-fit: cover; }
+.menu-photo-empty { display: grid; place-items: center; color: var(--ink-4); }
+.menu-photo-controls { display: grid; gap: 6px; min-width: 0; }
+.menu-photo-input { max-width: 100%; color: var(--ink-2); font-size: 11px; }
+.menu-photo-controls small { color: var(--ink-3); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+
 /* ============================== KWITANSI ============================== */
 .receipt-paper { display: grid; gap: 14px; padding: 18px; border-radius: 12px; background: #ffffff; color: #111827; font-size: 12px; }
 .receipt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; border-bottom: 2px solid #111827; }

@@ -37,6 +37,7 @@ export interface AppOverrides {
   port?: number
   databaseFile?: string
   staticDir?: string | null
+  menuPhotoDir?: string
   version?: string
 }
 
@@ -45,6 +46,7 @@ export function createFinovaApp(overrides: AppOverrides = {}): FinovaApp {
   if (overrides.port !== undefined) config.port = overrides.port
   if (overrides.databaseFile !== undefined) config.databaseFile = overrides.databaseFile
   if (overrides.staticDir !== undefined) config.staticDir = overrides.staticDir
+  if (overrides.menuPhotoDir !== undefined) config.menuPhotoDir = overrides.menuPhotoDir
   if (overrides.version !== undefined) config.version = overrides.version
 
   const database = Db.open(config.databaseFile)
