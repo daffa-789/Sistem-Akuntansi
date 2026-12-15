@@ -326,6 +326,10 @@ describe('RevenueCycleView', () => {
     expect(orderReceipt.textContent).toContain('Meja 1')
     expect(orderReceipt.textContent).toContain('Maid Sakura')
     expect(orderReceipt.textContent).toContain('Sudah termasuk PPN')
+    const factLabels = Array.from(orderReceipt.querySelectorAll('.receipt-facts dt')).map((dt) =>
+      dt.textContent?.trim()
+    )
+    expect(factLabels).toEqual(['Tanggal', 'Jenis pesanan', 'Metode bayar', 'No. pesanan'])
     await click('Cetak', orderReceipt)
     expect(printSpy).toHaveBeenCalledOnce()
     await click('Tutup', orderReceipt)

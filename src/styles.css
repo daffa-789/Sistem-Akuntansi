@@ -1076,6 +1076,7 @@ select.input {
 .receipt-title span { color: #4b5563; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .receipt-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; margin: 0; }
 .receipt-facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #d1d5db; }
+.receipt-facts > div.receipt-fact-wide { grid-column: 1 / -1; }
 .receipt-facts dt { color: #6b7280; font-size: 10px; }
 .receipt-facts dd { margin: 0; font-size: 10.5px; font-weight: 600; text-align: right; }
 .receipt-items { width: 100%; border-collapse: collapse; font-size: 11px; }
@@ -1091,12 +1092,6 @@ select.input {
 .receipt-grand span { color: #111827; font-weight: 800; }
 .receipt-grand strong { font-size: 18px; font-variant-numeric: tabular-nums; }
 .receipt-tax { margin: 2px 0 0; color: #4b5563; font-size: 10px; text-align: right; }
-.receipt-words { margin: 0; color: #4b5563; font-size: 10px; line-height: 1.5; }
-.receipt-ack { display: grid; gap: 16px; padding-top: 10px; border-top: 1px dashed #9ca3af; }
-.receipt-ack p { margin: 0; color: #374151; font-size: 10px; line-height: 1.55; }
-.receipt-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; text-align: center; color: #6b7280; font-size: 9.5px; }
-.receipt-sign strong { display: block; margin-top: 34px; padding-top: 4px; border-top: 1px solid #9ca3af; color: #111827; }
-
 /* ============================== CETAK ============================== */
 @media print {
   @page { margin: 12mm; }
@@ -1119,8 +1114,6 @@ select.input {
   body.receipt-print .receipt-modal .modal-body { padding: 0 !important; }
   body.receipt-print .receipt-paper { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
   body.receipt-print .receipt-paper * { box-shadow: none !important; }
-  body.receipt-print .receipt-items tr,
-  body.receipt-print .receipt-ack { break-inside: avoid; }
 
   /* Slip gaji: memakai kelas body payroll-print-slip yang sudah dipasang PayrollCycleView. */
   body.payroll-print-slip .content > :not(.modal-backdrop) { display: none !important; }

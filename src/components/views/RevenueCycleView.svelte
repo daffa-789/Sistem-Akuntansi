@@ -3,7 +3,7 @@
   import Button from '../../lib/ui/Button.svelte'
   import Modal from '../../lib/ui/Modal.svelte'
   import Icon from '../../lib/Icon.svelte'
-  import { money, dateText, todayISO, terbilang } from '../../lib/format.js'
+  import { money, dateText, todayISO } from '../../lib/format.js'
   import { request } from '../../api.js'
 
   let { notify = () => {}, user, view = 'kasir', onViewChange = () => {} } = $props()
@@ -1129,9 +1129,9 @@
           <dt>Tanggal</dt>
           <dd>{dateText(receipt.paid_at || receipt.order_date)}{receipt.paid_at ? ` · ${timeText(receipt.paid_at)}` : ''}</dd>
         </div>
-        <div><dt>Metode bayar</dt><dd>{PAYMENT_LABEL[receipt.payment_method] || receipt.payment_label || receipt.payment_method || '—'}</dd></div>
         <div><dt>Jenis pesanan</dt><dd>{ORDER_TYPE_LABEL[receipt.order_type] || receipt.order_type || '—'}</dd></div>
-        <div><dt>No. pesanan</dt><dd>{receipt.order_no}</dd></div>
+        <div class="receipt-fact-wide"><dt>Metode bayar</dt><dd>{PAYMENT_LABEL[receipt.payment_method] || receipt.payment_label || receipt.payment_method || '—'}</dd></div>
+        <div class="receipt-fact-wide"><dt>No. pesanan</dt><dd>{receipt.order_no}</dd></div>
       </dl>
 
       <table class="receipt-items">
@@ -1172,18 +1172,6 @@
         <div class="receipt-grand"><span>Total bayar</span><strong>{money(receipt.total)}</strong></div>
         <p class="receipt-tax">Sudah termasuk PPN.</p>
       </div>
-      <p class="receipt-words">Terbilang: <strong>{terbilang(receipt.total)}</strong></p>
-
-      <section class="receipt-ack">
-        <p>
-          <strong>Tanda terima.</strong> Barang dan layanan di atas telah diterima oleh pelanggan dengan baik.
-          Terima kasih telah berkunjung ke Flakies Kediri.
-        </p>
-        <div class="receipt-sign">
-          <div><span>Kasir</span><strong>{user?.name || 'Kasir'}</strong></div>
-          <div><span>Pelanggan</span><strong>&nbsp;</strong></div>
-        </div>
-      </section>
     </article>
   </Modal>
 {/if}
