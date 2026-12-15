@@ -156,13 +156,13 @@ describe('Db.bootstrap', () => {
     expect(employeeRows.map((row) => row.name)).toEqual(['Sakura', 'Mochi', 'Yuki', 'Hana'])
     expect(employeeRows.every((row) => row.department === 'Pelayanan' && row.position === 'Maid')).toBe(true)
     expect(employeeRows.every((row) => row.basic_salary > 0 && row.fixed_allowance > 0)).toBe(true)
-    expect(count('revenue_private_services')).toBe(3)
+    expect(count('revenue_private_services')).toBe(4)
     const serviceNames = (
       db.connection.query('SELECT name FROM revenue_private_services ORDER BY service_code').all() as Array<{
         name: string
       }>
     ).map((row) => row.name)
-    expect(serviceNames).toEqual(['Time with Maid', 'Private Room Session', 'Birthday Surprise'])
+    expect(serviceNames).toEqual(['Time with Maid', 'Private Room Session', 'Birthday Surprise', 'Cheki'])
   })
 
   it('memigrasikan database lama: menambah kolom status maid dan mengganti nama meja bawaan', () => {

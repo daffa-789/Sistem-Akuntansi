@@ -714,7 +714,7 @@ select.input {
 .maid-copy strong { color: #fff; font-size: 12.5px; }
 .maid-copy small { color: var(--ink-3); font-size: 10px; }
 .maid-copy .maid-order { color: #7dd3fc; }
-.service-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
 .service-card { display: grid; gap: 6px; padding: 14px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-2); }
 .service-code { color: #f472b6; font-size: 9px; font-weight: 800; letter-spacing: .8px; }
 .service-card strong { color: #fff; font-size: 13px; }

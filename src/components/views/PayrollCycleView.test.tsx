@@ -333,6 +333,23 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     expect(field.selectionStart).toBe(5)
   })
 
+  it('hanya menyediakan jabatan Maid untuk bagian Pelayanan', async () => {
+    render()
+    await flush()
+    await click('Tambah karyawan')
+    await setField('Bagian', 'Pelayanan', 'change')
+
+    const departmentSelect = Array.from(container.querySelectorAll('label'))
+      .find((label) => label.querySelector('span')?.textContent?.trim() === 'Bagian')
+      ?.querySelector('select') as HTMLSelectElement
+    expect(Array.from(departmentSelect.options).map((option) => option.value)).toEqual(['', 'Pelayanan'])
+
+    const positionSelect = Array.from(container.querySelectorAll('label'))
+      .find((label) => label.querySelector('span')?.textContent?.trim() === 'Jabatan')
+      ?.querySelector('select') as HTMLSelectElement
+    expect(Array.from(positionSelect.options).map((option) => option.textContent?.trim())).toEqual(['Maid'])
+  })
+
   it('mengajukan nonaktif melalui perubahan yang disetujui, bukan DELETE langsung', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render()

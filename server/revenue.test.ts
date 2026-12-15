@@ -115,7 +115,12 @@ describe('data induk kasir', () => {
     expect(table.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
     expect(maid).toHaveLength(4)
     expect(maid.every((row) => row.status === 'SIAP')).toBe(true)
-    expect(service).toHaveLength(3)
+    expect(service).toHaveLength(4)
+    expect(service.find((row) => row.service_code === 'PS-04')).toMatchObject({
+      name: 'Cheki',
+      duration_min: 15,
+      price: 50000
+    })
   })
 
   it('mengunggah foto menu ke folder proyek dan menyajikannya kembali', async () => {

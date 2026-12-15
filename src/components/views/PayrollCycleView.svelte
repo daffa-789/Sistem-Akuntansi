@@ -53,15 +53,9 @@
     ['Pembayaran', 'Memverifikasi penerima, membayar, dan merekonsiliasi dengan bank.']
   ]
 
-  // Struktur kerja kafe maid: Maid adalah pelayan khas kafe maid — menerima
-  // pesanan, menyajikan, dan berinteraksi dengan tamu. Butler adalah pelayan
-  // pria pendamping maid. Barista dan dapur dipisah karena keahliannya berbeda.
+  // Semua pelayan di kafe adalah maid; tidak ada jabatan lain seperti Butler/Waiter.
   const DEPARTMENT_ROLES = {
-    Pelayanan: ['Maid', 'Butler', 'Waiter', 'Maid Senior'],
-    Barista: ['Barista', 'Head Barista'],
-    Dapur: ['Koki', 'Asisten Dapur'],
-    Kasir: ['Kasir'],
-    Manajemen: ['Manajer Kafe', 'Supervisor']
+    Pelayanan: ['Maid']
   }
   const BANK_OPTIONS = ['BRI', 'BNI', 'Mandiri', 'BCA', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'Bank Syariah Indonesia', 'Lainnya']
 

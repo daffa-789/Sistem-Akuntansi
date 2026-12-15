@@ -69,7 +69,8 @@ export const SEED_EMPLOYEES = [
 export const SEED_SERVICES = [
   ['PS-01', 'Time with Maid', 'Sesi kebersamaan santai bersama maid selama 30 menit.', 30, 75000],
   ['PS-02', 'Private Room Session', 'Layanan maid privat di meja privasi selama 60 menit.', 60, 140000],
-  ['PS-03', 'Birthday Surprise', 'Perayaan ulang tahun privat bersama maid selama 90 menit.', 90, 210000]
+  ['PS-03', 'Birthday Surprise', 'Perayaan ulang tahun privat bersama maid selama 90 menit.', 90, 210000],
+  ['PS-04', 'Cheki', 'Sesi foto polaroid bersama maid (cheki) di meja privasi, termasuk 1 lembar cetak foto.', 15, 50000]
 ] as const
 
 export class Db {
@@ -241,15 +242,15 @@ export class Db {
           )
         }
       }
-      if (count('revenue_private_services') === 0) {
-        for (const [code, name, description, duration, price] of SEED_SERVICES) {
-          this.db.run(
-            `INSERT INTO revenue_private_services
-              (company_id, service_code, name, description, duration_min, price)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [companyId, code, name, description, duration, price]
-          )
-        }
+      // Paket layanan bawaan ditambahkan per kode, jadi paket baru (mis. Cheki)
+      // ikut masuk ke database lama tanpa menimpa paket yang sudah ada.
+      for (const [code, name, description, duration, price] of SEED_SERVICES) {
+        this.db.run(
+          `INSERT OR IGNORE INTO revenue_private_services
+            (company_id, service_code, name, description, duration_min, price)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [companyId, code, name, description, duration, price]
+        )
       }
       // Nama layanan bawaan diperbarui di database yang sudah ada (idempoten).
       for (const [code, name] of SEED_SERVICES) {
