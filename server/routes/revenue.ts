@@ -446,6 +446,9 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       const subtotal = orderTotal(items)
 
       const privateService = boolField(body, 'private_service')
+      if (privateService && orderType === 'TAKE_AWAY') {
+        throw AppError.badRequest('Layanan maid privat hanya tersedia untuk makan di tempat.')
+      }
       let service: AnyRow | null = null
       let table: AnyRow | null = null
       let servicePrice = 0

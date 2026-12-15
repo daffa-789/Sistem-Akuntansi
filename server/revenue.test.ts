@@ -265,6 +265,22 @@ describe('layanan maid privat', () => {
       'Pencatatan pesanan dilakukan oleh kasir.'
     )
   })
+
+  it('menolak layanan maid privat untuk pesanan bawa pulang', async () => {
+    const menu = await menuItems()
+    const table = await tables()
+    const service = await services()
+    expectBadRequest(
+      await api('POST', '/api/revenue/orders', {
+        items: [{ menu_item_id: menu[0].id, qty: 1 }],
+        order_type: 'TAKE_AWAY',
+        private_service: true,
+        service_id: service[0].id,
+        privacy_table_id: table[0].id
+      }),
+      'hanya tersedia untuk makan di tempat'
+    )
+  })
 })
 
 describe('buku besar dari transaksi kasir', () => {

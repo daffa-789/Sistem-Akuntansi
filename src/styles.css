@@ -608,6 +608,8 @@ select.input {
 
 .private-box { padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); transition: border-color var(--t), background var(--t); }
 .private-box.is-on { border-color: #5b2d6e; background: linear-gradient(140deg, rgba(150, 47, 191, .12), rgba(214, 41, 118, .07)); }
+.private-box.is-disabled { opacity: .55; }
+.private-box.is-disabled .private-toggle { cursor: not-allowed; }
 .private-toggle { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
 .private-toggle input[type='checkbox'] { width: 18px; height: 18px; margin-top: 1px; accent-color: #0095f6; flex: 0 0 auto; }
 .private-toggle span { display: grid; gap: 2px; }

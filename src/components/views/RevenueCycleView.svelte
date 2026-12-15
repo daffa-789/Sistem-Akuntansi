@@ -48,7 +48,6 @@
 
   // Form kasir
   let cart = $state([])
-  let customerName = $state('')
   let orderType = $state('DINE_IN')
   let paymentMethod = $state('TUNAI')
   let notes = $state('')
@@ -166,7 +165,17 @@
       .filter((line) => line.qty > 0)
   }
 
+  function setOrderType(next) {
+    orderType = next
+    if (next === 'TAKE_AWAY' && privateService) {
+      privateService = false
+      serviceId = null
+      tableId = null
+    }
+  }
+
   function togglePrivate() {
+    if (orderType === 'TAKE_AWAY') return
     privateService = !privateService
     if (privateService) {
       if (!serviceId && services.length) serviceId = services[0].id
@@ -185,7 +194,6 @@
 
   function resetForm() {
     cart = []
-    customerName = ''
     notes = ''
     orderType = 'DINE_IN'
     paymentMethod = 'TUNAI'
@@ -197,6 +205,10 @@
   async function submitOrder() {
     if (!cart.length) {
       notify('Pilih minimal satu menu untuk pesanan.', true)
+      return
+    }
+    if (orderType === 'TAKE_AWAY' && privateService) {
+      notify('Layanan maid privat hanya tersedia untuk makan di tempat.', true)
       return
     }
     if (privateService && !selectedService) {
@@ -212,7 +224,6 @@
       const payload = await request('/api/revenue/orders', {
         method: 'POST',
         body: {
-          customer_name: customerName.trim() || 'Tamu',
           order_type: orderType,
           payment_method: paymentMethod,
           notes: notes.trim(),
@@ -381,7 +392,7 @@
     <header class="order-card-head">
       <div>
         <span class="order-no">{order.order_no}</span>
-        <h3>{order.customer_name}</h3>
+        <h3>{ORDER_TYPE_LABEL[order.order_type] || order.order_type}</h3>
         <small>{dateText(order.order_date)} · {ORDER_TYPE_LABEL[order.order_type] || order.order_type}</small>
       </div>
       <div class="order-card-side">
@@ -476,9 +487,9 @@
     <header class="cycle-intro">
       <div class="cycle-intro-copy">
         <div class="cycle-kicker"><span>KASIR</span><i></i>Flakies Kediri · {user?.name || 'Kasir'}</div>
-        <h1 class="page-title">Kasir &amp; Pesanan Pelanggan</h1>
+        <h1 class="page-title">Kasir &amp; Pesanan</h1>
         <p class="page-copy">
-          Catat pesanan pelanggan, pilih layanan maid privat beserta meja privasi, lalu kelola antrean:
+          Catat pesanan, pilih layanan maid privat beserta meja privasi untuk makan di tempat, lalu kelola antrean:
           tugaskan maid, konfirmasi saat maid masuk, selesaikan layanan, dan terima pembayaran.
         </p>
       </div>
@@ -602,29 +613,23 @@
           <span class="cart-count">{cartCount} item</span>
         </div>
 
-        <div class="cart-fields">
+        <div class="cart-fields-row">
           <label class="cycle-field">
-            <span>Nama pelanggan</span>
-            <input class="input" placeholder="Tamu" bind:value={customerName} />
+            <span>Jenis pesanan</span>
+            <select class="input" value={orderType} onchange={(event) => setOrderType(event.currentTarget.value)}>
+              {#each Object.entries(ORDER_TYPE_LABEL) as [value, label] (value)}
+                <option value={value}>{label}</option>
+              {/each}
+            </select>
           </label>
-          <div class="cart-fields-row">
-            <label class="cycle-field">
-              <span>Jenis pesanan</span>
-              <select class="input" bind:value={orderType}>
-                {#each Object.entries(ORDER_TYPE_LABEL) as [value, label] (value)}
-                  <option value={value}>{label}</option>
-                {/each}
-              </select>
-            </label>
-            <label class="cycle-field">
-              <span>Pembayaran</span>
-              <select class="input" bind:value={paymentMethod}>
-                {#each Object.entries(PAYMENT_LABEL) as [value, label] (value)}
-                  <option value={value}>{label}</option>
-                {/each}
-              </select>
-            </label>
-          </div>
+          <label class="cycle-field">
+            <span>Pembayaran</span>
+            <select class="input" bind:value={paymentMethod}>
+              {#each Object.entries(PAYMENT_LABEL) as [value, label] (value)}
+                <option value={value}>{label}</option>
+              {/each}
+            </select>
+          </label>
         </div>
 
         <div class="cart-items">
@@ -655,12 +660,12 @@
           {/each}
         </div>
 
-        <div class={`private-box ${privateService ? 'is-on' : ''}`}>
+        <div class={`private-box ${privateService ? 'is-on' : ''} ${orderType === 'TAKE_AWAY' ? 'is-disabled' : ''}`}>
           <label class="private-toggle">
-            <input type="checkbox" checked={privateService} onchange={togglePrivate} />
+            <input type="checkbox" checked={privateService} disabled={orderType === 'TAKE_AWAY'} onchange={togglePrivate} />
             <span>
               <strong><Icon name="Sparkles" size={14} /> Layanan Maid Privat</strong>
-              <small>Pelanggan memilih paket layanan beserta meja privasi.</small>
+              <small>{orderType === 'TAKE_AWAY' ? 'Tidak tersedia untuk pesanan bawa pulang.' : 'Pelanggan memilih paket layanan beserta meja privasi.'}</small>
             </span>
           </label>
           {#if privateService}
@@ -919,7 +924,7 @@
 {#if detail}
   <Modal title={`Detail ${detail.order_no}`} onClose={() => (detail = null)} maxWidth="720px">
     <div class="detail-grid">
-      <div><span>Pelanggan</span><strong>{detail.customer_name}</strong></div>
+      <div><span>Jenis pesanan</span><strong>{ORDER_TYPE_LABEL[detail.order_type] || detail.order_type}</strong></div>
       <div><span>Status</span><strong>{STATUS_META[detail.status]?.label || detail.status_label}</strong></div>
       <div><span>Tanggal</span><strong>{dateText(detail.order_date)}</strong></div>
       <div><span>Pembayaran</span><strong>{PAYMENT_LABEL[detail.payment_method] || detail.payment_method}</strong></div>
