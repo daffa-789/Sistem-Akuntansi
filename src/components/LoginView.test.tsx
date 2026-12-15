@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe('LoginView', () => {
   it('mengisi akun demo dan mengirim kredensial ke endpoint login', async () => {
-    const user = { id: 3, name: 'Bagian SDM', email: 'sdm@finova.local', role: 'SDM' }
+    const user = { id: 2, name: 'Administrator', email: 'admin@flaekis.local', role: 'ADMIN' }
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
       ok: true,
       status: 200,
@@ -28,12 +28,12 @@ describe('LoginView', () => {
     const instance = mount(LoginView, { target: container, props: { onLogin } })
 
     const accountButton = Array.from(container.querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Bagian SDM'))
+      .find((button) => button.textContent?.includes('Administrator'))
     expect(accountButton).toBeTruthy()
     accountButton!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await tick()
     const password = container.querySelector('input[type="password"]') as HTMLInputElement
-    expect(password.value).toBe('finova2026')
+    expect(password.value).toBe('flaekis2026')
 
     const submit = Array.from(container.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Masuk')) as HTMLButtonElement
@@ -45,8 +45,8 @@ describe('LoginView', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/auth/login')
     expect(JSON.parse(String(init.body))).toEqual({
-      email: 'sdm@finova.local',
-      password: 'finova2026'
+      email: 'admin@flaekis.local',
+      password: 'flaekis2026'
     })
     unmount(instance)
   })

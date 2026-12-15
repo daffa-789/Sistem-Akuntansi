@@ -1,13 +1,9 @@
-// Titik masuk CLI Finova — port dari src-rust/main.rs.
-//
-// Perintah & flag identik dengan versi Rust:
-//   finova [serve|db:init|db:clean|version|help] [-port N] [-db path] [-static dir]
-//        [-app] [-browser] [-no-browser] [-url URL]
+// Titik masuk CLI Flaekis SIA — kasir, siklus pendapatan, dan buku besar.
 //
 //   bun run server/index.ts            (mode pengembangan, server saja)
 //   bun run start                      (web produksi: server + peramban)
 //
-// Finova sekarang berjalan sebagai aplikasi web: -app dan -browser sama-sama
+// Flaekis SIA berjalan sebagai aplikasi web: -app dan -browser sama-sama
 // membuka alamat lokal di peramban sistem.
 import path from 'node:path'
 import { loadConfig, type Config } from './config'
@@ -20,7 +16,7 @@ async function main(): Promise<void> {
   try {
     await run(args)
   } catch (err) {
-    console.error(`Finova: ${err instanceof Error ? err.message : String(err)}`)
+    console.error(`Flaekis SIA: ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)
   }
 }
@@ -121,7 +117,7 @@ async function run(args: string[]): Promise<void> {
     case 'db:init': {
       const database = Db.open(cfg.databaseFile)
       database.bootstrap(cfg.companyId, cfg.companyName, cfg.operatorName)
-      console.log(`Database lokal Finova (${cfg.databaseFile}) siap digunakan.`)
+      console.log(`Database lokal Flaekis SIA (${cfg.databaseFile}) siap digunakan.`)
       console.log('Tidak memerlukan XAMPP atau phpMyAdmin. Berjalan otomatis.')
       break
     }
@@ -130,6 +126,8 @@ async function run(args: string[]): Promise<void> {
       database.bootstrap(cfg.companyId, cfg.companyName, cfg.operatorName)
       const { before, after } = database.clean(cfg.companyId)
       console.log('=== STATUS DATABASE SEBELUM PEMBERSIHAN ===')
+      console.log(`  - Pesanan: ${before.orders}`)
+      console.log(`  - Baris Pesanan: ${before.order_items}`)
       console.log(`  - Periode Gaji: ${before.payroll_periods}`)
       console.log(`  - Hasil Hitung Gaji: ${before.payroll_runs}`)
       console.log(`  - Jurnal: ${before.journal_entries}`)
@@ -137,6 +135,8 @@ async function run(args: string[]): Promise<void> {
       console.log(`  - Log Audit: ${before.audit_logs}`)
       console.log('')
       console.log('=== STATUS DATABASE SETELAH PEMBERSIHAN ===')
+      console.log(`  - Pesanan: ${after.orders}`)
+      console.log(`  - Baris Pesanan: ${after.order_items}`)
       console.log(`  - Periode Gaji: ${after.payroll_periods}`)
       console.log(`  - Hasil Hitung Gaji: ${after.payroll_runs}`)
       console.log(`  - Jurnal: ${after.journal_entries}`)
@@ -144,12 +144,12 @@ async function run(args: string[]): Promise<void> {
       console.log(`  - Log Audit: ${after.audit_logs}`)
       console.log('')
       console.log(
-        'Data penggajian dibersihkan. Data karyawan, akun, periode, dan pengaturan perusahaan dipertahankan.'
+        'Transaksi dibersihkan. Menu, meja privasi, maid, layanan, karyawan, akun, periode, dan pengaturan perusahaan dipertahankan.'
       )
       break
     }
     case 'version': {
-      console.log(`finova ${cfg.version} ${osName()}/${archName()} (Bun)`)
+      console.log(`flaekis-sia ${cfg.version} ${osName()}/${archName()} (Bun)`)
       break
     }
     case 'help': {
@@ -157,7 +157,7 @@ async function run(args: string[]): Promise<void> {
       break
     }
     default:
-      throw new Error(`Perintah "${command}" tidak dikenal, jalankan \`finova help\``)
+      throw new Error(`Perintah "${command}" tidak dikenal, jalankan \`bun run server/index.ts help\``)
   }
 }
 
@@ -181,8 +181,8 @@ async function serve(cfg: Config, mode: LaunchOptions): Promise<void> {
   // Satu instance: kalau server lain masih hidup, cukup tunjukkan alamatnya.
   const existing = readLock(dataDir)
   if (existing && (await serverAlive(existing.port))) {
-    const url = mode.url !== '' ? mode.url : `http://127.0.0.1:${existing.port}`
-    console.log(`Finova sudah terbuka: ${url} — buka alamat tersebut di peramban.`)
+    const url = mode.url !== '' ? mode.url : `http://localhost:${existing.port}`
+    console.log(`Flaekis SIA sudah terbuka: ${url} — buka alamat tersebut di peramban.`)
     return
   }
 
@@ -194,9 +194,9 @@ async function serve(cfg: Config, mode: LaunchOptions): Promise<void> {
   })
   const port = app.start()
 
-  const target = mode.url !== '' ? mode.url : `http://127.0.0.1:${port}`
-  console.log(`Finova ${cfg.version} — bootstrap siap (database ${cfg.databaseFile}).`)
-  console.log(`Finova siap di ${target}`)
+  const target = mode.url !== '' ? mode.url : `http://localhost:${port}`
+  console.log(`Flaekis SIA ${cfg.version} — bootstrap siap (database ${cfg.databaseFile}).`)
+  console.log(`Flaekis SIA siap di ${target}`)
 
   if (mode.browser) {
     openBrowser(target)
@@ -206,7 +206,7 @@ async function serve(cfg: Config, mode: LaunchOptions): Promise<void> {
 
   await new Promise<void>((resolve) => {
     process.on('SIGINT', () => {
-      console.log('\nFinova dihentikan.')
+      console.log('\nFlaekis SIA dihentikan.')
       resolve()
     })
     process.on('SIGTERM', () => resolve())
@@ -241,15 +241,13 @@ function archName(): string {
 }
 
 function printHelp(): void {
-  console.log('Finova — Sistem Penggajian & SDM Indonesia')
+  console.log('Flaekis SIA — Kasir, Siklus Pendapatan, dan Buku Besar')
   console.log('')
   console.log('Penggunaan:')
-  console.log('  finova                 server lokal + buka di peramban sistem')
-  console.log('  finova -browser        server + buka di peramban web')
-  console.log('  finova -no-browser     server saja, tidak membuka apa pun')
-  console.log('  finova db:init         inisialisasi database lokal')
-  console.log('  finova db:clean        bersihkan data gaji, pertahankan karyawan, akun & periode')
-  console.log('  finova version         tampilkan versi aplikasi')
+  console.log('  bun run start          server lokal + buka di peramban sistem')
+  console.log('  bun run server/index.ts -no-browser   server saja, tidak membuka apa pun')
+  console.log('  bun run db:init        inisialisasi database lokal')
+  console.log('  bun run db:clean       bersihkan transaksi, pertahankan data induk & akun')
   console.log('')
   console.log('Pilihan (Flags):')
   console.log('  -port <port>           tentukan port HTTP (bawaan: 0 = otomatis)')

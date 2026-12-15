@@ -3,25 +3,16 @@
   import Button from '../lib/ui/Button.svelte'
   import { request } from '../api.js'
 
-  // Sama dengan DEMO_USERS di server/auth.ts. Sandi demo dipakai bersama agar
-  // pengguna bisa mencoba setiap peran dalam pemisahan tugas BAB V.pptx
-  // (SDM/penggajian, penjualan, gudang, penagihan, kas, dan pengadaan).
+  // Hanya Administrator yang ditampilkan di layar login; akun peran lain
+  // (kasir, maid, akuntansi) tetap tersedia di server untuk pengujian peran.
   const DEMO_ACCOUNTS = [
-    ['Administrator', 'admin@finova.local', 'ADMIN'],
-    ['Bagian SDM', 'sdm@finova.local', 'SDM'],
-    ['Bagian Penggajian', 'penggajian@finova.local', 'PENGGAJIAN'],
-    ['Bagian Akuntansi', 'akuntansi@finova.local', 'AKUNTANSI'],
-    ['Bagian Keuangan', 'keuangan@finova.local', 'KEUANGAN'],
-    ['Manajer SDM', 'manajer-sdm@finova.local', 'SDM_MANAGER'],
-    ['Bagian Penjualan', 'penjualan@finova.local', 'PENJUALAN'],
-    ['Bagian Gudang', 'gudang@finova.local', 'GUDANG'],
-    ['Bagian Pembelian', 'pembelian@finova.local', 'PEMBELIAN']
+    ['Administrator', 'admin@flaekis.local', 'ADMIN']
   ]
-  const DEMO_PASSWORD = 'finova2026'
+  const DEMO_PASSWORD = 'flaekis2026'
 
   let { onLogin } = $props()
 
-  let email = $state('admin@finova.local')
+  let email = $state('admin@flaekis.local')
   let password = $state('')
   let error = $state('')
   let busy = $state(false)
@@ -52,10 +43,17 @@
 
 <div class="login-page">
   <form class="login-card" onsubmit={submit}>
-    <div class="login-brand"><strong>Finova</strong></div>
-    <h1>Masuk ke Finova</h1>
+    <div class="login-brand">
+      <span class="login-avatar-ring"><img src="/flakies-avatar.jpg" alt="Logo Flakies" /></span>
+      <div>
+        <strong>Flaekis SIA</strong>
+        <small>Flakies Kediri · Kasir &amp; Buku Besar</small>
+      </div>
+    </div>
+    <h1>Masuk ke Flaekis SIA</h1>
     <p class="login-intro">
-      Setiap peran memiliki kewenangan berbeda sesuai pengendalian internal masing-masing modul.
+      Catat pesanan di kasir, pilih layanan maid privat dan meja privasi, lalu lihat jurnal umum,
+      buku besar, dan neraca saldo yang terbentuk otomatis.
     </p>
 
     <label class="cycle-field">

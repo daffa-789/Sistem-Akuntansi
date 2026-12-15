@@ -1,9 +1,9 @@
 <script>
   import { onDestroy, onMount } from 'svelte'
   import AppShell from '../components/layout/AppShell.svelte'
-  import PayrollCycleView from '../components/views/PayrollCycleView.svelte'
   import RevenueCycleView from '../components/views/RevenueCycleView.svelte'
-  import ExpenditureCycleView from '../components/views/ExpenditureCycleView.svelte'
+  import PayrollCycleView from '../components/views/PayrollCycleView.svelte'
+  import LedgerView from '../components/views/LedgerView.svelte'
   import PageLoading from './ui/PageLoading.svelte'
   import ErrorNotice from './ui/ErrorNotice.svelte'
   import { request } from '../api.js'
@@ -11,12 +11,12 @@
   let { user, onLogout } = $props()
 
   let toast = $state(null)
-  let page = $state('payroll')
-  // Tab aktif disimpan per modul: sidebar dan tab dalam halaman tetap sinkron.
+  let page = $state('revenue')
+  // Bagian aktif disimpan per modul: sidebar dan konten tetap sinkron.
   let viewsByPage = $state({
+    revenue: 'kasir',
     payroll: 'summary',
-    revenue: 'summary',
-    expenditure: 'summary'
+    ledger: 'journal'
   })
   let companyState = $state({ loading: true, data: null, error: '' })
   let toastTimer
@@ -38,7 +38,7 @@
   function notify(message, isError = false) {
     toast = { message, error: isError }
     if (toastTimer) window.clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => { toast = null }, 4000)
+    toastTimer = window.setTimeout(() => { toast = null }, 4500)
   }
 
   function navigate(nextPage, nextView) {
@@ -48,20 +48,20 @@
     }
   }
 
-  const activeView = $derived(viewsByPage[page] || 'summary')
+  const activeView = $derived(viewsByPage[page] || 'kasir')
 </script>
 
 <AppShell {user} {onLogout} {page} view={activeView} onNavigate={navigate}>
   {#if companyState.loading}
-    <PageLoading message="Menyiapkan data akuntansi…" />
+    <PageLoading message="Menyiapkan kasir, penggajian, dan buku besar…" />
   {:else if companyState.error}
     <ErrorNotice error={companyState.error} />
-  {:else if page === 'revenue'}
-    <RevenueCycleView {notify} {user} view={activeView} onViewChange={(nextView) => navigate(page, nextView)} />
-  {:else if page === 'expenditure'}
-    <ExpenditureCycleView {notify} {user} view={activeView} onViewChange={(nextView) => navigate(page, nextView)} />
-  {:else}
+  {:else if page === 'ledger'}
+    <LedgerView {notify} {user} view={activeView} onViewChange={(nextView) => navigate(page, nextView)} />
+  {:else if page === 'payroll'}
     <PayrollCycleView {notify} {user} view={activeView} onViewChange={(nextView) => navigate(page, nextView)} />
+  {:else}
+    <RevenueCycleView {notify} {user} view={activeView} onViewChange={(nextView) => navigate(page, nextView)} />
   {/if}
 
   {#if toast}

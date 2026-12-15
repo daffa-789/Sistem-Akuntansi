@@ -23,10 +23,13 @@
       <div class="cycle-journal-lines">
         {#each lines as line, index}
           <div>
-            <span>
+            <div class="cycle-journal-label">
               <em>{Number(line.debit || 0) > 0 ? 'Debit' : 'Kredit'}</em>
-              {line.account_name || line.account_code || '—'}
-            </span>
+              <div>
+                {line.account_name || line.account_code || '—'}
+                {#if line.memo}<small>{line.memo}</small>{/if}
+              </div>
+            </div>
             <strong>{money(Number(line.debit || 0) || Number(line.credit || 0))}</strong>
           </div>
         {/each}

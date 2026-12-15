@@ -33,7 +33,6 @@ const run = {
   tax_mode: 'TER',
   tax_category: 'A',
   gross_cash: 5_000_000,
-  overtime_pay: 0,
   thr_amount: 0,
   other_allowance: 0,
   bpjs_kesehatan_employee: 250_000,
@@ -79,23 +78,6 @@ function payloadFor(url: string): any {
   if (url === '/api/payroll/change-requests') return { requests: [] }
   if (url === '/api/payroll/parameters') return { ptkp: { TK0: 54_000_000 }, jkkRates: [0.24, 0.54, 0.89, 1.27, 1.74] }
   if (url === '/api/payroll/journals') return { journals: [] }
-  if (url.endsWith('/documents')) {
-    return {
-      period: currentPeriod,
-      documents: Array.from({ length: 8 }, (_, index) => ({
-        id: null,
-        doc_type: `DOC_${index}`,
-        label: `Dokumen ${index + 1}`,
-        description: 'Catatan dokumen',
-        order: index + 1,
-        reference_no: '',
-        doc_date: null,
-        title: '',
-        status: 'DRAFT',
-        note: null
-      }))
-    }
-  }
   if (url.endsWith('/controls')) {
     return {
       period: currentPeriod,
@@ -231,28 +213,18 @@ afterEach(() => {
 })
 
 describe('PayrollCycleView sesuai BAB V.pptx', () => {
-  it('menampilkan tujuh tab, lima aktivitas, dan jumlah karyawan tanpa format rupiah', async () => {
+  it('menampilkan enam bagian, lima aktivitas, dan jumlah karyawan tanpa format rupiah', async () => {
     render()
     await flush()
 
-    expect(PAYROLL_VIEWS).toHaveLength(7)
+    expect(PAYROLL_VIEWS).toHaveLength(6)
     expect(container.textContent).toContain('Lima aktivitas siklus penggajian')
     expect(container.textContent).toContain('Pengelolaan data karyawan')
     expect(container.textContent).toContain('Pencatatan akuntansi')
     expect(container.textContent).toContain('Gaji Bersih = Gaji Bruto − Total Potongan')
+    expect(container.textContent).toContain('Total biaya perusahaan')
     expect(container.querySelector('.cycle-metric strong')?.textContent).toBe('1')
     expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/api/') && !String(url).startsWith('/api/api/'))).toBe(true)
-  })
-
-  it('menampilkan delapan dokumen pada tab Dokumen', async () => {
-    render()
-    await flush()
-    await openTab('Dokumen')
-
-    expect(container.textContent).toContain('Dokumen periode')
-    expect(container.textContent).toContain('Dokumen 1')
-    expect(container.textContent).toContain('Dokumen 8')
-    expect(container.textContent).toContain('Delapan dokumen')
   })
 
   it('menampilkan pemisahan tugas dan menonaktifkan kontrol sebelum persetujuan', async () => {
@@ -299,7 +271,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     expect(document.body.classList.contains('payroll-print-slip')).toBe(true)
   })
 
-  it('membatasi absensi dan hari lembur pada hari aktif serta menerima THR prorata desimal', async () => {
+  it('membatasi absensi pada hari aktif dan menerima THR prorata desimal', async () => {
     currentPeriod = { ...currentPeriod, period: '2026-06', pay_date: '2026-06-30' }
     currentEmployee.join_date = '2026-06-16'
     currentThrSuggestion = 2_500_000.55
@@ -309,17 +281,18 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     await click('Input kehadiran')
 
     expect(container.textContent).toContain('Absen 0–15 hari')
+    expect(container.textContent).toContain('Potongan per hari')
+    expect(container.textContent).toContain('÷ 30 hari')
     const fieldOf = (label: string) => {
       const wrapper = Array.from(container.querySelectorAll('.cycle-field'))
         .find((candidate) => candidate.querySelector('span')?.textContent?.trim() === label)
       return wrapper?.querySelector('input') as HTMLInputElement
     }
     expect(fieldOf('Hari absen').max).toBe('15')
-    expect(fieldOf('Jumlah hari lembur biasa').max).toBe('15')
     expect(fieldOf('Keterlambatan (menit)').max).toBe('1440')
-    expect(fieldOf('THR / Tunjangan Hari Raya (Rp)').step).toBe('0.01')
+    expect(fieldOf('THR / Tunjangan Hari Raya (Rp)').getAttribute('inputmode')).toBe('numeric')
     await click('pakai')
-    expect(fieldOf('THR / Tunjangan Hari Raya (Rp)').value).toBe('2500000.55')
+    expect(fieldOf('THR / Tunjangan Hari Raya (Rp)').value).toBe('2.500.000,55')
     await setField('Keterlambatan (menit)', '45')
     expect((container.querySelector('#cycle-input-form') as HTMLFormElement).checkValidity()).toBe(true)
     await click('Simpan input')
@@ -327,6 +300,37 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
       .filter(([url, init]) => String(url).includes('/inputs/') && init?.method === 'PUT')
       .map(([, init]) => JSON.parse(String(init?.body)))
     expect(saved.at(-1)?.late_minutes).toBe(45)
+  })
+
+  it('menjaga titik ribuan tetap benar saat angka diketik bertahap', async () => {
+    render()
+    await flush()
+    await click('Tambah karyawan')
+    await flush()
+    for (const typed of ['3', '30', '300', '3000', '30000']) {
+      await setField('Gaji pokok (Rp)', typed)
+    }
+    const fieldLabel = Array.from(container.querySelectorAll('label'))
+      .find((candidate) => candidate.querySelector('span')?.textContent?.trim() === 'Gaji pokok (Rp)')
+    const field = fieldLabel?.querySelector('input') as HTMLInputElement
+    expect(field.value).toBe('30.000')
+
+    // Mengetik di tengah angka tidak boleh menggeser kursor ke ujung.
+    const typeAt = async (value: string, caret: number) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+      field.setSelectionRange(caret, caret)
+      field.dispatchEvent(new window.Event('input', { bubbles: true }))
+      await flush()
+    }
+    await typeAt('3.000', 1)
+    await typeAt('35.000', 2)
+    expect(field.value).toBe('35.000')
+    expect(field.selectionStart).toBe(2)
+
+    // Menyisipkan angka di tengah nominal besar juga harus tetap di posisinya.
+    await typeAt('5.2032.558', 5)
+    expect(field.value).toBe('52.032.558')
+    expect(field.selectionStart).toBe(5)
   })
 
   it('mengajukan nonaktif melalui perubahan yang disetujui, bukan DELETE langsung', async () => {
@@ -350,6 +354,9 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     await flush()
     await openTab('Periode & absensi')
     await click('Hitung gaji')
+    await openTab('Ringkasan')
+    expect(container.textContent).toContain('5.512.000')
+    await openTab('Periode & absensi')
     await click('Setujui')
 
     await openTab('Pengendalian')

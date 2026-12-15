@@ -1,4 +1,4 @@
-// Konfigurasi Finova — port dari src-rust/config.rs.
+// Konfigurasi Flaekis SIA.
 //
 // Aturan pencarian nilai (sama persis dengan Rust):
 //   1. Variabel lingkungan nyata menang.
@@ -19,7 +19,7 @@ export interface Config {
   version: string
 }
 
-const FALLBACK_DATABASE_NAME = 'finova.sqlite'
+const FALLBACK_DATABASE_NAME = 'flaekis.sqlite'
 
 export function loadConfig(): Config {
   const envVars = readDotenv('.env')
@@ -42,7 +42,7 @@ export function loadConfig(): Config {
     port,
     databaseFile,
     clientOrigin: getVar('CLIENT_ORIGIN') ?? '',
-    companyName: getVar('COMPANY_NAME') ?? 'Maid Caffe Finova',
+    companyName: getVar('COMPANY_NAME') ?? 'Flakies Kediri',
     operatorName: getVar('OPERATOR_NAME') ?? 'Operator',
     staticDir: getVar('STATIC_DIR'),
     companyId: 1,
@@ -60,7 +60,7 @@ function resolveDatabaseFile(explicit: string | null): string {
 
   const base = process.env.LOCALAPPDATA || process.env.APPDATA
   if (base) {
-    const appDir = path.join(base, 'Finova')
+    const appDir = path.join(base, 'FlaekisSIA')
     try {
       fs.mkdirSync(appDir, { recursive: true })
       return path.join(appDir, FALLBACK_DATABASE_NAME)

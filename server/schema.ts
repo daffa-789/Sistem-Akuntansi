@@ -1,6 +1,6 @@
-// Skema database SQLite untuk modul Penggajian dan SDM.
-// Ditulis sebagai string TypeScript supaya ikut tertanam ke biner `bun build --compile`.
-// Skema lama dibiarkan aman; tabel modul yang dihapus tidak lagi digunakan.
+// Skema database SQLite Flaekis SIA — kasir, siklus pendapatan maid cafe,
+// dan buku besar. Ditulis sebagai string TypeScript agar ikut tertanam ke
+// proses Bun tanpa langkah build terpisah.
 
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'STAFF',
+  role TEXT NOT NULL DEFAULT 'KASIR',
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
@@ -70,8 +70,8 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   voucher_no TEXT NOT NULL,
   entry_date TEXT NOT NULL,
   description TEXT NOT NULL,
-  source TEXT NOT NULL DEFAULT 'MANUAL',
-  status TEXT NOT NULL DEFAULT 'DRAFT',
+  source TEXT NOT NULL DEFAULT 'REVENUE',
+  status TEXT NOT NULL DEFAULT 'POSTED',
   reversal_of_id INTEGER REFERENCES journal_entries(id),
   created_by INTEGER NOT NULL REFERENCES users(id),
   posted_by INTEGER REFERENCES users(id),
@@ -109,25 +109,131 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_company_created ON audit_logs(company_id, created_at);
 
--- Bisnis demonstrasi: kafe maid "Maid Caffe Finova" (tema modul SIA).
-INSERT OR IGNORE INTO companies (id, name, currency) VALUES (1, 'Maid Caffe Finova', 'IDR');
+-- ============================================================
+-- Siklus Pendapatan Flaekis (kasir + layanan maid privat).
+-- Alur: pesanan kasir -> tugaskan maid -> konfirmasi maid masuk
+--       -> layanan selesai (meja privasi otomatis tersedia) -> bayar
+--       (jurnal pendapatan otomatis diposting ke buku besar).
+-- ============================================================
 
-INSERT OR IGNORE INTO accounts (company_id, code, name, account_group, account_subtype, normal_balance, cash_flow_category, is_cash_account) VALUES
-  (1, '1110', 'Kas di Bank', 'ASSET', 'BANK', 'DEBIT', 'OPERATING', 1),
-  (1, '2110', 'Utang Gaji', 'LIABILITY', 'PAYABLE', 'CREDIT', 'OPERATING', 0),
-  (1, '2130', 'Utang BPJS', 'LIABILITY', 'PAYABLE', 'CREDIT', 'OPERATING', 0),
-  (1, '2140', 'Utang PPh 21', 'LIABILITY', 'PAYABLE', 'CREDIT', 'OPERATING', 0),
-  (1, '2150', 'Utang Potongan Lain', 'LIABILITY', 'PAYABLE', 'CREDIT', 'OPERATING', 0),
-  (1, '5200', 'Beban Gaji & Upah', 'EXPENSE', 'SALARY', 'DEBIT', 'OPERATING', 0),
-  -- Akun siklus pendapatan & pengeluaran (BAB V bagian B dan C).
-  (1, '1120', 'Kas di Tangan', 'ASSET', 'CASH', 'DEBIT', 'OPERATING', 1),
-  (1, '1130', 'Piutang Usaha', 'ASSET', 'RECEIVABLE', 'DEBIT', 'OPERATING', 0),
-  (1, '2120', 'Utang Usaha', 'LIABILITY', 'PAYABLE', 'CREDIT', 'OPERATING', 0),
-  (1, '4100', 'Pendapatan Menu & Layanan', 'REVENUE', 'OPERATING_REVENUE', 'CREDIT', 'OPERATING', 0),
-  (1, '5100', 'Beban Bahan & Bahan Habis Pakai', 'EXPENSE', 'MATERIAL', 'DEBIT', 'OPERATING', 0),
-  (1, '5300', 'Beban Utilitas & Operasional', 'EXPENSE', 'OPERATING', 'DEBIT', 'OPERATING', 0),
-  (1, '5400', 'Beban Kostum & Perlengkapan', 'EXPENSE', 'OPERATING', 'DEBIT', 'OPERATING', 0),
-  (1, '5500', 'Beban Jasa & Operasional Lain', 'EXPENSE', 'OPERATING', 'DEBIT', 'OPERATING', 0);
+CREATE TABLE IF NOT EXISTS revenue_menu_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  item_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'SALTBREAD',
+  description TEXT NOT NULL DEFAULT '',
+  unit_price REAL NOT NULL DEFAULT 0,
+  photo_url TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  UNIQUE(company_id, item_code)
+);
+
+CREATE TABLE IF NOT EXISTS revenue_privacy_tables (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  table_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  capacity INTEGER NOT NULL DEFAULT 4,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  UNIQUE(company_id, table_code)
+);
+
+CREATE TABLE IF NOT EXISTS revenue_maids (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  maid_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  specialty TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  UNIQUE(company_id, maid_code)
+);
+
+CREATE TABLE IF NOT EXISTS revenue_private_services (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  service_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  duration_min INTEGER NOT NULL DEFAULT 60,
+  price REAL NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  UNIQUE(company_id, service_code)
+);
+
+CREATE TABLE IF NOT EXISTS revenue_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  order_no TEXT NOT NULL,
+  order_date TEXT NOT NULL,
+  customer_name TEXT NOT NULL DEFAULT 'Tamu',
+  order_type TEXT NOT NULL DEFAULT 'DINE_IN',
+  payment_method TEXT NOT NULL DEFAULT 'TUNAI',
+  status TEXT NOT NULL DEFAULT 'MENUNGGU',
+  notes TEXT NULL,
+  private_service INTEGER NOT NULL DEFAULT 0,
+  service_id INTEGER REFERENCES revenue_private_services(id),
+  service_name TEXT NULL,
+  service_price REAL NOT NULL DEFAULT 0,
+  privacy_table_id INTEGER REFERENCES revenue_privacy_tables(id),
+  maid_id INTEGER REFERENCES revenue_maids(id),
+  subtotal_menu REAL NOT NULL DEFAULT 0,
+  total REAL NOT NULL DEFAULT 0,
+  maid_assigned_at TEXT NULL,
+  service_started_at TEXT NULL,
+  service_ended_at TEXT NULL,
+  paid_at TEXT NULL,
+  invoice_no TEXT NULL,
+  journal_id INTEGER REFERENCES journal_entries(id),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  UNIQUE(company_id, order_no)
+);
+
+CREATE INDEX IF NOT EXISTS idx_revenue_orders_status ON revenue_orders(company_id, status, order_date);
+CREATE INDEX IF NOT EXISTS idx_revenue_orders_table ON revenue_orders(company_id, privacy_table_id, status);
+CREATE INDEX IF NOT EXISTS idx_revenue_orders_maid ON revenue_orders(company_id, maid_id, status);
+
+CREATE TABLE IF NOT EXISTS revenue_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  order_id INTEGER NOT NULL REFERENCES revenue_orders(id) ON DELETE CASCADE,
+  menu_item_id INTEGER REFERENCES revenue_menu_items(id),
+  description TEXT NOT NULL,
+  qty INTEGER NOT NULL DEFAULT 1,
+  unit_price REAL NOT NULL DEFAULT 0,
+  line_total REAL NOT NULL DEFAULT 0,
+  UNIQUE(order_id, description)
+);
+
+CREATE TABLE IF NOT EXISTS revenue_order_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  order_id INTEGER NOT NULL REFERENCES revenue_orders(id) ON DELETE CASCADE,
+  event TEXT NOT NULL,
+  actor_id INTEGER REFERENCES users(id),
+  actor_name TEXT NOT NULL DEFAULT '',
+  note TEXT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_revenue_events_order ON revenue_order_events(order_id, id);
+
+-- ============================================================
+-- Siklus Penggajian / SDM (BAB V.pptx bagian E).
+-- Alur: karyawan -> periode -> input kehadiran -> hitung -> setujui
+--       (jurnal akrual) -> bayar (jurnal kas). Dokumen dan pengendalian
+--       internal disimpan di sini; UI dokumen sengaja tidak ditampilkan.
+-- ============================================================
 
 CREATE TABLE IF NOT EXISTS payroll_employees (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -140,15 +246,10 @@ CREATE TABLE IF NOT EXISTS payroll_employees (
   status TEXT NOT NULL DEFAULT 'ACTIVE',
   join_date TEXT NOT NULL,
   exit_date TEXT NULL,
-  ptkp_status TEXT NOT NULL DEFAULT 'TK0',
-  npwp TEXT NULL,
   bank_name TEXT NULL,
   bank_account TEXT NULL,
   basic_salary REAL NOT NULL DEFAULT 0,
   fixed_allowance REAL NOT NULL DEFAULT 0,
-  jkk_risk_class INTEGER NOT NULL DEFAULT 1,
-  family_members INTEGER NOT NULL DEFAULT 0,
-  is_expatriate INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   UNIQUE(company_id, employee_code)
@@ -223,8 +324,6 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
 CREATE INDEX IF NOT EXISTS idx_payroll_runs_period ON payroll_runs(company_id, period_id, employee_id);
 CREATE INDEX IF NOT EXISTS idx_payroll_inputs_period ON payroll_inputs(company_id, period_id);
 
--- Bagian E BAB V.pptx: aktivitas a (perubahan data disetujui), dokumen
--- (slide 28), dan pengendalian internal (slide 30).
 CREATE TABLE IF NOT EXISTS payroll_change_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -278,261 +377,5 @@ CREATE TABLE IF NOT EXISTS payroll_control_checks (
   checked_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   note TEXT NULL,
   UNIQUE(company_id, period_id, kind)
-);
-
--- ============================================================
--- Bagian B BAB V.pptx: Siklus Pendapatan (Revenue Cycle).
--- Alur: pesanan penjualan -> penyajian -> faktur (tunai/kredit)
---       -> penerimaan kas -> setoran bank.
--- ============================================================
-
-CREATE TABLE IF NOT EXISTS revenue_customers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  customer_code TEXT NOT NULL,
-  name TEXT NOT NULL,
-  customer_type TEXT NOT NULL DEFAULT 'TUNAI',
-  phone TEXT NOT NULL DEFAULT '',
-  address TEXT NOT NULL DEFAULT '',
-  credit_limit REAL NOT NULL DEFAULT 0,
-  is_active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, customer_code)
-);
-
-CREATE TABLE IF NOT EXISTS revenue_menu_items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  item_code TEXT NOT NULL,
-  name TEXT NOT NULL,
-  category TEXT NOT NULL DEFAULT 'MINUMAN',
-  unit_price REAL NOT NULL DEFAULT 0,
-  is_active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, item_code)
-);
-
-CREATE TABLE IF NOT EXISTS revenue_orders (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  order_no TEXT NOT NULL,
-  order_date TEXT NOT NULL,
-  customer_id INTEGER NOT NULL REFERENCES revenue_customers(id),
-  order_type TEXT NOT NULL DEFAULT 'DINE_IN',
-  payment_type TEXT NOT NULL DEFAULT 'TUNAI',
-  status TEXT NOT NULL DEFAULT 'DRAFT',
-  served_at TEXT NULL,
-  served_note TEXT NULL,
-  credit_approved_by INTEGER REFERENCES users(id),
-  credit_approved_at TEXT NULL,
-  credit_approval_note TEXT NULL,
-  notes TEXT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, order_no)
-);
-
-CREATE INDEX IF NOT EXISTS idx_revenue_orders_customer ON revenue_orders(company_id, customer_id, status);
-
-CREATE TABLE IF NOT EXISTS revenue_order_items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  order_id INTEGER NOT NULL REFERENCES revenue_orders(id) ON DELETE CASCADE,
-  menu_item_id INTEGER REFERENCES revenue_menu_items(id),
-  description TEXT NOT NULL,
-  qty REAL NOT NULL DEFAULT 1,
-  unit_price REAL NOT NULL DEFAULT 0,
-  line_total REAL NOT NULL DEFAULT 0,
-  UNIQUE(order_id, description)
-);
-
-CREATE TABLE IF NOT EXISTS revenue_invoices (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  invoice_no TEXT NOT NULL,
-  invoice_date TEXT NOT NULL,
-  order_id INTEGER NOT NULL REFERENCES revenue_orders(id),
-  customer_id INTEGER NOT NULL REFERENCES revenue_customers(id),
-  amount REAL NOT NULL DEFAULT 0,
-  paid REAL NOT NULL DEFAULT 0,
-  due_date TEXT NULL,
-  status TEXT NOT NULL DEFAULT 'OPEN',
-  accrual_journal_id INTEGER REFERENCES journal_entries(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, invoice_no)
-);
-
-CREATE INDEX IF NOT EXISTS idx_revenue_invoices_customer ON revenue_invoices(company_id, customer_id, status);
-
-CREATE TABLE IF NOT EXISTS revenue_receipts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  receipt_no TEXT NOT NULL,
-  receipt_date TEXT NOT NULL,
-  invoice_id INTEGER NOT NULL REFERENCES revenue_invoices(id),
-  amount REAL NOT NULL DEFAULT 0,
-  method TEXT NOT NULL DEFAULT 'BANK',
-  deposit_status TEXT NOT NULL DEFAULT 'NOT_DEPOSITED',
-  deposited_at TEXT NULL,
-  deposit_reference TEXT NULL,
-  payment_journal_id INTEGER REFERENCES journal_entries(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, receipt_no)
-);
-
-CREATE TABLE IF NOT EXISTS revenue_control_checks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  period TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  expected_value REAL NOT NULL DEFAULT 0,
-  actual_value REAL NOT NULL DEFAULT 0,
-  difference REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'DONE',
-  operator_id INTEGER REFERENCES users(id),
-  operator_role TEXT NOT NULL DEFAULT '',
-  checked_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  note TEXT NULL,
-  UNIQUE(company_id, period, kind)
-);
-
--- ============================================================
--- Bagian C BAB V.pptx: Siklus Pengeluaran (Expenditure Cycle).
--- Alur: permintaan pembelian -> pesanan pembelian -> penerimaan
---       barang -> faktur pemasok (three-way match) -> pembayaran.
--- ============================================================
-
-CREATE TABLE IF NOT EXISTS purchase_suppliers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  supplier_code TEXT NOT NULL,
-  name TEXT NOT NULL,
-  category TEXT NOT NULL DEFAULT 'BAHAN_BAKU',
-  phone TEXT NOT NULL DEFAULT '',
-  address TEXT NOT NULL DEFAULT '',
-  is_trusted INTEGER NOT NULL DEFAULT 0,
-  is_active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, supplier_code)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_requisitions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  requisition_no TEXT NOT NULL,
-  requisition_date TEXT NOT NULL,
-  department TEXT NOT NULL DEFAULT 'DAPUR',
-  requested_by TEXT NOT NULL DEFAULT '',
-  reason TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'DRAFT',
-  approved_by INTEGER REFERENCES users(id),
-  approved_at TEXT NULL,
-  decision_note TEXT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, requisition_no)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_requisition_items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  requisition_id INTEGER NOT NULL REFERENCES purchase_requisitions(id) ON DELETE CASCADE,
-  description TEXT NOT NULL,
-  qty REAL NOT NULL DEFAULT 1,
-  est_price REAL NOT NULL DEFAULT 0,
-  est_total REAL NOT NULL DEFAULT 0,
-  UNIQUE(requisition_id, description)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_orders (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  order_no TEXT NOT NULL,
-  order_date TEXT NOT NULL,
-  requisition_id INTEGER NOT NULL REFERENCES purchase_requisitions(id),
-  supplier_id INTEGER NOT NULL REFERENCES purchase_suppliers(id),
-  status TEXT NOT NULL DEFAULT 'DRAFT',
-  total REAL NOT NULL DEFAULT 0,
-  notes TEXT NULL,
-  sent_at TEXT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, order_no)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_order_items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  order_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
-  description TEXT NOT NULL,
-  qty REAL NOT NULL DEFAULT 1,
-  unit_price REAL NOT NULL DEFAULT 0,
-  line_total REAL NOT NULL DEFAULT 0,
-  UNIQUE(order_id, description)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_goods_receipts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  receipt_no TEXT NOT NULL,
-  receipt_date TEXT NOT NULL,
-  order_id INTEGER NOT NULL REFERENCES purchase_orders(id),
-  accepted_total REAL NOT NULL DEFAULT 0,
-  condition_note TEXT NULL,
-  checked_by TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, receipt_no)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_bills (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  bill_no TEXT NOT NULL,
-  bill_date TEXT NOT NULL,
-  order_id INTEGER NOT NULL REFERENCES purchase_orders(id),
-  supplier_id INTEGER NOT NULL REFERENCES purchase_suppliers(id),
-  supplier_invoice_no TEXT NOT NULL DEFAULT '',
-  amount REAL NOT NULL DEFAULT 0,
-  paid REAL NOT NULL DEFAULT 0,
-  match_status TEXT NOT NULL DEFAULT 'PENDING',
-  status TEXT NOT NULL DEFAULT 'OPEN',
-  ap_journal_id INTEGER REFERENCES journal_entries(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, bill_no)
-);
-
-CREATE TABLE IF NOT EXISTS purchase_payments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  payment_no TEXT NOT NULL,
-  payment_date TEXT NOT NULL,
-  bill_id INTEGER NOT NULL REFERENCES purchase_bills(id),
-  amount REAL NOT NULL DEFAULT 0,
-  method TEXT NOT NULL DEFAULT 'BANK',
-  reference_no TEXT NOT NULL DEFAULT '',
-  payment_journal_id INTEGER REFERENCES journal_entries(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  UNIQUE(company_id, payment_no)
-);
-
-CREATE TABLE IF NOT EXISTS expenditure_control_checks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  period TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  expected_value REAL NOT NULL DEFAULT 0,
-  actual_value REAL NOT NULL DEFAULT 0,
-  difference REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'DONE',
-  operator_id INTEGER REFERENCES users(id),
-  operator_role TEXT NOT NULL DEFAULT '',
-  checked_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-  note TEXT NULL,
-  UNIQUE(company_id, period, kind)
 );
 `

@@ -233,7 +233,9 @@ export async function serveStaticFromDir(
       const contentType = MIME_TYPES[ext] ?? 'application/octet-stream'
       const cacheControl = relative.startsWith('assets/')
         ? 'public, max-age=31536000, immutable'
-        : undefined
+        : ext === '.html'
+          ? 'no-cache'
+          : undefined
       const headers: Record<string, string> = { 'Content-Type': contentType }
       if (cacheControl) headers['Cache-Control'] = cacheControl
       return new Response(Bun.file(target), { headers })
@@ -244,7 +246,12 @@ export async function serveStaticFromDir(
   const indexPath = resolved ? path.join(resolved, 'index.html') : path.join(base, 'index.html')
   if (fs.existsSync(indexPath)) {
     return new Response(Bun.file(indexPath), {
-      headers: { 'Content-Type': 'text/html; charset=utf-8' }
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        // index.html harus selalu divalidasi ulang agar tab lama tidak terus
+        // memakai bundel JS sebelum build berikutnya.
+        'Cache-Control': 'no-cache'
+      }
     })
   }
 

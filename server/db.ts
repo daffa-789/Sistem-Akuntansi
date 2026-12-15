@@ -1,22 +1,68 @@
-// Lapisan database Finova — port dari src-rust/db/mod.rs (rusqlite → bun:sqlite).
+// Lapisan database Flaekis SIA (bun:sqlite).
 //
-// bun:sqlite adalah driver SQLite bawaan Bun, jadi tidak ada dependensi npm
-// tambahan dan berkas .sqlite yang sudah ada tetap terbaca penuh.
+// Bootstrap bersifat idempoten: skema, akun, pengguna demo, periode akuntansi,
+// dan data induk kafe (menu, meja privasi, maid, layanan) hanya dibuat sekali.
 import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SCHEMA_SQL } from './schema'
 import { DEMO_PASSWORD, DEMO_USERS, hashPassword } from './auth'
 
-export const LOGIN_DISABLED_HASH = '!!login-dinonaktifkan!!'
-
 export interface TableCounts {
+  orders: number
+  order_items: number
   payroll_periods: number
   payroll_runs: number
   journal_entries: number
   journal_lines: number
   audit_logs: number
 }
+
+/** Bagan akun minimum yang benar-benar dipakai siklus pendapatan & penggajian. */
+export const SEED_ACCOUNTS = [
+  ['1110', 'Kas di Bank', 'ASSET', 'BANK', 'DEBIT', 1],
+  ['1120', 'Kas di Tangan', 'ASSET', 'CASH', 'DEBIT', 1],
+  ['4100', 'Pendapatan Menu & Minuman', 'REVENUE', 'OPERATING_REVENUE', 'CREDIT', 0],
+  ['4110', 'Pendapatan Layanan Maid Privat', 'REVENUE', 'OPERATING_REVENUE', 'CREDIT', 0],
+  ['2110', 'Utang Gaji', 'LIABILITY', 'PAYABLE', 'CREDIT', 0],
+  ['2130', 'Utang BPJS', 'LIABILITY', 'PAYABLE', 'CREDIT', 0],
+  ['2140', 'Utang PPh 21', 'LIABILITY', 'PAYABLE', 'CREDIT', 0],
+  ['2150', 'Utang Potongan Lain', 'LIABILITY', 'PAYABLE', 'CREDIT', 0],
+  ['5200', 'Beban Gaji & Upah', 'EXPENSE', 'SALARY', 'DEBIT', 0]
+] as const
+
+export const SEED_MENU = [
+  ['SB-01', 'Butterplain Saltbread', 'SALTBREAD', 'Classic saltbread, warm golden crust, best enjoyed fresh.', 15000, '/menu/saltbread-butterplain.jpg'],
+  ['SB-02', 'Chocomint Saltbread', 'SALTBREAD', 'Cool mint drizzle over rich cocoa dough.', 18000, '/menu/saltbread-chocomint.jpg'],
+  ['SB-03', 'Choco Mochi Saltbread', 'SALTBREAD', 'Soft stretchy mochi, melted dark glaze.', 18000, '/menu/saltbread-chocomochi.jpg'],
+  ['SB-04', 'Garlic Creamy Saltbread', 'SALTBREAD', 'Roasted garlic aroma, rich cream cheese.', 19000, '/menu/saltbread-garlic.jpg'],
+  ['SB-05', 'Egg Mayo Saltbread', 'SALTBREAD', 'Creamy egg salad, warm spicy mayo.', 18000, '/menu/saltbread-eggmayo.jpg'],
+  ['SB-06', 'Pistachio Kunafa Saltbread', 'SALTBREAD', 'Crispy kunafa strands, roasted pistachio.', 22000, '/menu/saltbread-pistachio.jpg'],
+  ['UB-01', 'Miruku Ube', 'MINUMAN', 'Ube series — creamy milk, original potion.', 19000, '/menu/ubee-miruku.jpg'],
+  ['UB-02', 'Ube Choco', 'MINUMAN', 'Ube series — cocoa elixir.', 21000, '/menu/ubee-choco.jpg'],
+  ['UB-03', 'Ube Pistachio', 'MINUMAN', 'Ube series — nutty buff.', 21000, '/menu/ubee-pistachio.jpg'],
+  ['UB-04', 'Ube Matcha', 'MINUMAN', 'Ube series — matcha combo.', 21000, '/menu/ubee-matcha.jpg']
+] as const
+
+export const SEED_TABLES = [
+  ['P1', 'Meja Sakura', 4],
+  ['P2', 'Meja Mochi', 4],
+  ['P3', 'Meja Hanami', 6],
+  ['P4', 'Meja Kawaii', 2]
+] as const
+
+export const SEED_MAIDS = [
+  ['M001', 'Sakura', 'Ramah & sigap melayani'],
+  ['M002', 'Mochi', 'Ceria dan komunikatif'],
+  ['M003', 'Yuki', 'Tenang dan teliti'],
+  ['M004', 'Hana', 'Anggun dan sabar']
+] as const
+
+export const SEED_SERVICES = [
+  ['PS-01', 'Tea Time with Maid', 'Sesi kebersamaan santai bersama maid selama 30 menit.', 30, 75000],
+  ['PS-02', 'Private Room Session', 'Layanan maid privat di meja privasi selama 60 menit.', 60, 140000],
+  ['PS-03', 'Birthday Surprise', 'Perayaan ulang tahun privat bersama maid selama 90 menit.', 90, 210000]
+] as const
 
 export class Db {
   private constructor(private readonly db: Database) {}
@@ -55,10 +101,8 @@ export class Db {
     }
   }
 
-  bootstrap(companyId: number, companyName: string, operatorName: string): void {
+  bootstrap(companyId: number, companyName: string, _operatorName: string): void {
     this.withTransaction(() => {
-      // Skema dipecah per pernyataan seperti versi Rust: komentar "--"
-      // dibuang lebih dulu, lalu dipisah pada titik koma.
       const cleanSql = SCHEMA_SQL.split('\n')
         .filter((line) => !line.trimStart().startsWith('--'))
         .join('\n')
@@ -67,34 +111,17 @@ export class Db {
         if (s) this.db.run(s)
       }
 
-      this.migrate()
-
       this.db.run(
         "INSERT OR IGNORE INTO companies (id, name, currency) VALUES (?, ?, 'IDR')",
         [companyId, companyName]
       )
-
-      // Bisnis demonstrasi kini kafe maid (tema modul SIA). Nama bawaan lama
-      // diperbarui; nama yang sudah diedit pengguna tidak ditimpa.
       this.db.run(
-        `UPDATE companies SET name = 'Maid Caffe Finova', updated_at = datetime('now','localtime')
-         WHERE id = ? AND name IN ('PT Finova Penggajian Indonesia', 'PT Finova Akuntansi Indonesia')`,
-        [companyId]
+        `UPDATE companies SET name = ?, updated_at = datetime('now','localtime')
+         WHERE id = ? AND name IN ('Maid Caffe Finova', 'PT Finova Penggajian Indonesia', 'PT Finova Akuntansi Indonesia')`,
+        [companyName, companyId]
       )
 
-      // Pengguna bawaan yang lama tidak bisa login; aktifkan kembali dengan
-      // sandi demo yang sama dengan akun-akun peran di bawah.
-      const legacyUser = this.db
-        .query('SELECT id, password_hash FROM users WHERE company_id = ? ORDER BY id LIMIT 1')
-        .get(companyId) as { id: number; password_hash: string } | null
-      if (legacyUser?.password_hash === LOGIN_DISABLED_HASH) {
-        this.db.run(
-          `UPDATE users SET name = ?, password_hash = ?, role = 'ADMIN', is_active = 1 WHERE id = ?`,
-          [operatorName, hashPassword(DEMO_PASSWORD), legacyUser.id]
-        )
-      }
-
-      // Setiap peran dalam pemisahan tugas BAB V.pptx punya akun sendiri.
+      // Setiap peran memiliki akun sendiri; layar login hanya menampilkan admin.
       for (const demo of DEMO_USERS) {
         const exists = this.db.query('SELECT id FROM users WHERE email = ?').get(demo.email)
         if (!exists) {
@@ -110,82 +137,109 @@ export class Db {
         )
       }
 
-      // Pastikan 12 periode berjalan untuk tahun ini.
-      const year = new Date().getFullYear()
-      for (let month = 1; month <= 12; month++) {
-        const start = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
-        const end = lastDayOfMonth(year, month)
-        const name = `${String(month).padStart(2, '0')}/${year}`
+      // Bagan akun minimum.
+      for (const [code, name, group, subtype, normal, isCash] of SEED_ACCOUNTS) {
         this.db.run(
-          'INSERT OR IGNORE INTO accounting_periods (company_id, name, start_date, end_date) VALUES (?, ?, ?, ?)',
-          [companyId, name, start, end]
+          `INSERT OR IGNORE INTO accounts
+            (company_id, code, name, account_group, account_subtype, normal_balance, cash_flow_category, is_cash_account)
+           VALUES (?, ?, ?, ?, ?, ?, 'OPERATING', ?)`,
+          [companyId, code, name, group, subtype, normal, isCash]
         )
       }
+
+      // Data induk kafe — hanya diisi bila tabel masih kosong.
+      const count = (table: string): number =>
+        (this.db.query(`SELECT COUNT(*) AS c FROM ${table} WHERE company_id = ?`).get(companyId) as {
+          c: number
+        }).c
+
+      if (count('revenue_menu_items') === 0) {
+        for (const [code, name, category, description, price, photo] of SEED_MENU) {
+          this.db.run(
+            `INSERT INTO revenue_menu_items
+              (company_id, item_code, name, category, description, unit_price, photo_url)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [companyId, code, name, category, description, price, photo]
+          )
+        }
+      }
+      if (count('revenue_privacy_tables') === 0) {
+        for (const [code, name, capacity] of SEED_TABLES) {
+          this.db.run(
+            'INSERT INTO revenue_privacy_tables (company_id, table_code, name, capacity) VALUES (?, ?, ?, ?)',
+            [companyId, code, name, capacity]
+          )
+        }
+      }
+      if (count('revenue_maids') === 0) {
+        for (const [code, name, specialty] of SEED_MAIDS) {
+          this.db.run(
+            'INSERT INTO revenue_maids (company_id, maid_code, name, specialty) VALUES (?, ?, ?, ?)',
+            [companyId, code, name, specialty]
+          )
+        }
+      }
+      if (count('revenue_private_services') === 0) {
+        for (const [code, name, description, duration, price] of SEED_SERVICES) {
+          this.db.run(
+            `INSERT INTO revenue_private_services
+              (company_id, service_code, name, description, duration_min, price)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [companyId, code, name, description, duration, price]
+          )
+        }
+      }
+
+      // Periode akuntansi tahun berjalan dan tahun berikutnya.
+      const year = new Date().getFullYear()
+      for (const targetYear of [year, year + 1]) {
+        for (let month = 1; month <= 12; month++) {
+          const start = `${String(targetYear).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
+          const end = lastDayOfMonth(targetYear, month)
+          const name = `${String(month).padStart(2, '0')}/${targetYear}`
+          this.db.run(
+            'INSERT OR IGNORE INTO accounting_periods (company_id, name, start_date, end_date) VALUES (?, ?, ?, ?)',
+            [companyId, name, start, end]
+          )
+        }
+      }
+
+      this.db.run('INSERT OR IGNORE INTO schema_migrations (version) VALUES (1)')
     })
   }
 
-  private migrate(): void {
-    const addColumn = (table: string, name: string, definition: string): void => {
-      const columns = this.db.query(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
-      if (!columns.some((column) => column.name === name)) {
-        this.db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
-      }
-    }
-    addColumn('payroll_inputs', 'overtime_days', 'INTEGER NOT NULL DEFAULT 1')
-    addColumn('payroll_inputs', 'late_minutes', 'INTEGER NOT NULL DEFAULT 0')
-    addColumn('payroll_documents', 'file_name', 'TEXT NULL')
-    addColumn('payroll_documents', 'file_original', 'TEXT NULL')
-    addColumn('payroll_documents', 'file_size', 'INTEGER NOT NULL DEFAULT 0')
-    addColumn('payroll_documents', 'mime_type', 'TEXT NULL')
-    addColumn('payroll_documents', 'uploaded_at', 'TEXT NULL')
-    this.db.run('INSERT OR IGNORE INTO schema_migrations (version) VALUES (1)')
-  }
-
+  /** Hapus transaksi (pesanan, penggajian, jurnal, audit) tetapi pertahankan data induk. */
   clean(companyId: number): { before: TableCounts; after: TableCounts } {
     return this.withTransaction(() => {
       const getCounts = (): TableCounts => {
-        const one = (sql: string, params: (number)[]): number =>
-          (this.db.query(sql).get(...params) as { c: number } | null)?.c ?? 0
+        const one = (sql: string): number =>
+          (this.db.query(sql).get(companyId) as { c: number } | null)?.c ?? 0
         return {
-          payroll_periods: one('SELECT COUNT(*) AS c FROM payroll_periods WHERE company_id = ?', [
-            companyId
-          ]),
-          payroll_runs: one('SELECT COUNT(*) AS c FROM payroll_runs WHERE company_id = ?', [companyId]),
-          journal_entries: one('SELECT COUNT(*) AS c FROM journal_entries WHERE company_id = ?', [
-            companyId
-          ]),
+          orders: one('SELECT COUNT(*) AS c FROM revenue_orders WHERE company_id = ?'),
+          order_items: one('SELECT COUNT(*) AS c FROM revenue_order_items WHERE company_id = ?'),
+          payroll_periods: one('SELECT COUNT(*) AS c FROM payroll_periods WHERE company_id = ?'),
+          payroll_runs: one('SELECT COUNT(*) AS c FROM payroll_runs WHERE company_id = ?'),
+          journal_entries: one('SELECT COUNT(*) AS c FROM journal_entries WHERE company_id = ?'),
           journal_lines: one(
-            'SELECT COUNT(*) AS c FROM journal_lines WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE company_id = ?)',
-            [companyId]
+            'SELECT COUNT(*) AS c FROM journal_lines WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE company_id = ?)'
           ),
-          audit_logs: one('SELECT COUNT(*) AS c FROM audit_logs WHERE company_id = ?', [companyId])
+          audit_logs: one('SELECT COUNT(*) AS c FROM audit_logs WHERE company_id = ?')
         }
       }
 
       const before = getCounts()
+      this.db.run('DELETE FROM revenue_order_events WHERE company_id = ?', [companyId])
+      this.db.run('DELETE FROM revenue_order_items WHERE company_id = ?', [companyId])
+      this.db.run('UPDATE revenue_orders SET journal_id = NULL WHERE company_id = ?', [companyId])
+      this.db.run('DELETE FROM revenue_orders WHERE company_id = ?', [companyId])
+      // Data transaksi penggajian dibersihkan lebih dulu karena periode menunjuk
+      // ke jurnal akrual/pembayaran.
       this.db.run('DELETE FROM payroll_control_checks WHERE company_id = ?', [companyId])
       this.db.run('DELETE FROM payroll_documents WHERE company_id = ?', [companyId])
       this.db.run('DELETE FROM payroll_change_requests WHERE company_id = ?', [companyId])
       this.db.run('DELETE FROM payroll_runs WHERE company_id = ?', [companyId])
       this.db.run('DELETE FROM payroll_inputs WHERE company_id = ?', [companyId])
       this.db.run('DELETE FROM payroll_periods WHERE company_id = ?', [companyId])
-      // Data transaksi siklus pendapatan dan pengeluaran juga dibersihkan.
-      this.db.run('DELETE FROM revenue_control_checks WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM revenue_receipts WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM revenue_invoices WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM revenue_order_items WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM revenue_orders WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM revenue_menu_items WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM revenue_customers WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM expenditure_control_checks WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_payments WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_bills WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_goods_receipts WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_order_items WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_orders WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_requisition_items WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_requisitions WHERE company_id = ?', [companyId])
-      this.db.run('DELETE FROM purchase_suppliers WHERE company_id = ?', [companyId])
       this.db.run('UPDATE journal_entries SET reversal_of_id = NULL WHERE company_id = ?', [companyId])
       this.db.run(
         'DELETE FROM journal_lines WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE company_id = ?)',

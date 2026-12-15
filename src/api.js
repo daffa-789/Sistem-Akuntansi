@@ -20,13 +20,13 @@ export async function request(path, options = {}) {
       body: isFormData || options.body === undefined ? options.body : JSON.stringify(options.body)
     })
   } catch {
-    throw new Error('Server Finova belum terhubung. Jalankan `bun run dev` terlebih dahulu.')
+    throw new Error('Server Flaekis SIA belum terhubung. Jalankan `bun run dev` terlebih dahulu.')
   }
 
   if (response.status === 204) return null
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    const error = new Error(payload.message || 'Permintaan tidak dapat diproses oleh server Finova.')
+    const error = new Error(payload.message || 'Permintaan tidak dapat diproses oleh server Flaekis SIA.')
     error.status = response.status
     throw error
   }

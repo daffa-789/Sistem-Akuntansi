@@ -12,17 +12,11 @@ import {
 const employee: PayrollEmployeeInput = {
   basicSalary: 10_000_000,
   fixedAllowance: 0,
-  ptkpStatus: 'TK0',
-  jkkRiskClass: 1,
-  familyMembers: 0,
-  isExpatriate: false
 }
 
 const period = (overrides: Partial<PayrollPeriodInput> = {}): PayrollPeriodInput => ({
   period: '2026-06',
   absentDays: 0,
-  overtimeHours: 0,
-  holidayOvertimeHours: 0,
   thrAmount: 0,
   otherAllowance: 0,
   otherDeduction: 0,
@@ -72,25 +66,6 @@ describe('hitung gaji', () => {
     expect(result.employerCost).toBe(11_024_000)
   })
 
-  it('lembur jam pertama 1,5x per hari dan jam berikutnya 2x', () => {
-    const result = calculatePayroll(
-      { ...employee, basicSalary: 1_730_000 },
-      period({ overtimeHours: 3 }),
-      { gross: 0, tax: 0, pension: 0 }
-    )
-    // Upah sejam Rp10.000 -> 10.000*1,5 + 20.000*2 = 55.000
-    expect(result.overtimePay).toBe(55_000)
-    expect(result.grossCash).toBe(1_785_000)
-
-    const twoDays = calculatePayroll(
-      { ...employee, basicSalary: 1_730_000 },
-      period({ overtimeHours: 4, overtimeDays: 2 } as Partial<PayrollPeriodInput>),
-      { gross: 0, tax: 0, pension: 0 }
-    )
-    // Dua jam pertama pada dua hari berbeda: 2*10.000*1,5 + 2*10.000*2.
-    expect(twoDays.overtimePay).toBe(70_000)
-  })
-
   it('memprorasi upah untuk karyawan masuk atau keluar di tengah periode', () => {
     const result = calculatePayroll(
       { ...employee, prorationFactor: 0.5, activeDays: 15, calendarDays: 30 },
@@ -110,10 +85,21 @@ describe('hitung gaji', () => {
     )).toThrow('melebihi gaji kotor')
   })
 
-  it('potongan absensi dikurangi dari gaji kotor', () => {
-    const result = calculatePayroll(employee, period({ absentDays: 3 }), { gross: 0, tax: 0, pension: 0 })
-    expect(result.absenceDeduction).toBe(1_000_000)
-    expect(result.grossCash).toBe(9_000_000)
+  it('potongan absensi memakai jumlah hari kalender bulan periode', () => {
+    const june = calculatePayroll(employee, period({ absentDays: 3 }), { gross: 0, tax: 0, pension: 0 })
+    // Juni 30 hari: 10.000.000 / 30 * 3 = 1.000.000.
+    expect(june.absenceDeduction).toBe(1_000_000)
+    expect(june.grossCash).toBe(9_000_000)
+
+    const december = calculatePayroll(
+      { ...employee, basicSalary: 6_000_000 },
+      period({ period: '2026-12', absentDays: 2 }),
+      { gross: 0, tax: 0, pension: 0 }
+    )
+    // Desember 31 hari: 6.000.000 / 31 * 2 = 387.096,77.
+    expect(december.absenceDeduction).toBe(387_096.77)
+    expect(december.grossCash).toBe(5_612_903.23)
+    expect(december.calculation.dailyWage).toBe(193_548.39)
   })
 
   it('memakai Pasal 17 dan mengurangi PPh yang sudah dipotong pada masa terakhir', () => {
@@ -142,20 +128,10 @@ describe('hitung gaji', () => {
     expect(suggestThrAmount(10_000_000, '2026-05-01', '2026-06-01')).toBe(833_333.33)
   })
 
-  it('ekspatriat tidak dipotong JP', () => {
-    const result = calculatePayroll(
-      { ...employee, isExpatriate: true },
-      period(),
-      { gross: 0, tax: 0, pension: 0 }
-    )
-    expect(result.jpEmployee).toBe(0)
-    expect(result.jpEmployer).toBe(0)
-  })
-
   it('jumlah debit dan kredit jurnal selalu seimbang', () => {
     const result = calculatePayroll(
-      { ...employee, fixedAllowance: 2_000_000, familyMembers: 1 },
-      period({ overtimeHours: 2, otherAllowance: 500_000, otherDeduction: 250_000 }),
+      { ...employee, fixedAllowance: 2_000_000 },
+      period({ otherAllowance: 500_000, otherDeduction: 250_000 }),
       { gross: 0, tax: 0, pension: 0 }
     )
     const employeeDeductions =

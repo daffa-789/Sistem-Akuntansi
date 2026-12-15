@@ -97,11 +97,8 @@ async function createEmployee(overrides: Record<string, unknown> = {}): Promise<
     employment_type: 'PKWTT',
     status: 'ACTIVE',
     join_date: `${year}-01-01`,
-    ptkp_status: 'TK0',
     basic_salary: 10_000_000,
     fixed_allowance: 0,
-    jkk_risk_class: 1,
-    family_members: 0,
     bank_name: 'BRI',
     bank_account: '1234567890',
     ...overrides
@@ -123,9 +120,6 @@ async function putInput(
 ): Promise<void> {
   const response = await api('PUT', `/api/payroll/periods/${periodId}/inputs/${employeeId}`, {
     absent_days: 0,
-    overtime_hours: 0,
-    overtime_days: 1,
-    holiday_overtime_hours: 0,
     thr_amount: 0,
     other_allowance: 0,
     other_deduction: 0,
@@ -236,7 +230,46 @@ describe('API siklus penggajian', () => {
     expect(lines.payload.period.status).toBe('DRAFT')
     expect(lines.payload.lines).toHaveLength(1)
     expect(lines.payload.lines[0].input.absent_days).toBe(0)
-    expect(lines.payload.lines[0].input.overtime_days).toBe(1)
+    expect(lines.payload.lines[0].input.late_minutes).toBe(0)
+  })
+
+  it('menghapus periode DRAFT yang salah dan menolak periode yang sudah disetujui', async () => {
+    const employeeId = await createEmployee()
+    const wrongId = await createPeriod(`${year}-05`)
+    await putInput(wrongId, employeeId)
+    await runPayroll(wrongId)
+
+    const removed = await api('DELETE', `/api/payroll/periods/${wrongId}`)
+    expect(removed.status).toBe(200)
+    const periods = await api('GET', '/api/payroll/periods')
+    expect(periods.payload.periods.some((period: { id: number }) => period.id === wrongId)).toBe(false)
+
+    const approvedId = await createPeriod(`${year}-07`)
+    await putInput(approvedId, employeeId)
+    await runPayroll(approvedId)
+    expect((await approvePeriod(approvedId)).status).toBe(200)
+    expectBadRequest(await api('DELETE', `/api/payroll/periods/${approvedId}`), 'sudah disetujui atau dibayar')
+  })
+
+  it('membuat kode karyawan otomatis dari bagian, jabatan, dan urutan', async () => {
+    for (const name of ['Koki Satu', 'Koki Dua']) {
+      const result = await api('POST', '/api/payroll/employees', {
+        name,
+        department: 'Dapur',
+        position: 'Koki',
+        join_date: `${year}-01-01`,
+        status: 'ACTIVE',
+        basic_salary: 5_000_000,
+        fixed_allowance: 0
+      })
+      expect(result.status).toBe(201)
+    }
+    const employees = await api('GET', '/api/payroll/employees')
+    const codes = employees.payload.employees
+      .filter((employee: { department: string }) => employee.department === 'Dapur')
+      .map((employee: { employee_code: string }) => employee.employee_code)
+    expect(codes).toContain('DAP-KOK-001')
+    expect(codes).toContain('DAP-KOK-002')
   })
 
   it('menghitung gaji dengan BPJS dan PPh TER', async () => {
@@ -708,34 +741,48 @@ describe('API siklus penggajian', () => {
     expect(futureRuns.total).toBe(0)
   })
 
-  it('membatasi hari lembur pada masa kerja aktif karyawan tengah bulan', async () => {
+  it('membatasi absensi pada masa kerja aktif karyawan tengah bulan', async () => {
     const employeeId = await createEmployee({ join_date: `${year}-06-16` })
     const periodId = await createPeriod(`${year}-06`)
-    const input = {
-      absent_days: 0,
-      overtime_hours: 1,
-      overtime_days: 16,
-      holiday_overtime_hours: 0,
+
+    expectBadRequest(
+      await api('PUT', `/api/payroll/periods/${periodId}/inputs/${employeeId}`, {
+        absent_days: 16,
+        thr_amount: 0,
+        other_allowance: 0,
+        other_deduction: 0
+      }),
+      '0–15'
+    )
+    const accepted = await api('PUT', `/api/payroll/periods/${periodId}/inputs/${employeeId}`, {
+      absent_days: 15,
       thr_amount: 0,
       other_allowance: 0,
       other_deduction: 0
-    }
-
-    expectBadRequest(
-      await api('PUT', `/api/payroll/periods/${periodId}/inputs/${employeeId}`, input),
-      '1 sampai 15'
-    )
-    const accepted = await api('PUT', `/api/payroll/periods/${periodId}/inputs/${employeeId}`, {
-      ...input,
-      overtime_days: 15
     })
     expect(accepted.status).toBe(200)
     const lines = await api('GET', `/api/payroll/periods/${periodId}/lines`)
-    expect(lines.payload.lines[0].input.overtime_days).toBe(15)
+    expect(lines.payload.lines[0].input.absent_days).toBe(15)
+  })
+
+  it('potongan absensi Desember memakai 31 hari kalender', async () => {
+    const employeeId = await createEmployee({ basic_salary: 6_000_000 })
+    const periodId = await createPeriod(`${year}-12`, `${year}-12-31`)
+    await putInput(periodId, employeeId, { absent_days: 2 })
+    await runPayroll(periodId)
+
+    const lines = await api('GET', `/api/payroll/periods/${periodId}/lines`)
+    const run = lines.payload.lines[0].run
+    const calculation = calculationOf(run)
+    // 6.000.000 / 31 = 193.548,39 per hari; 2 hari = 387.096,77.
+    expect(calculation.calendarDays).toBe(31)
+    expect(calculation.dailyWage).toBe(193_548.39)
+    expect(calculation.absenceDeduction).toBe(387_096.77)
+    expect(run.gross_cash).toBe(5_612_903.23)
   })
 
   it('memakai Pasal 17 pada Desember dan menyimpan kategori TER', async () => {
-    const employeeId = await createEmployee({ ptkp_status: 'TK2' })
+    const employeeId = await createEmployee()
     for (let month = 1; month <= 11; month += 1) {
       const priorPeriodId = await createPeriod(`${year}-${String(month).padStart(2, '0')}`)
       await putInput(priorPeriodId, employeeId)
@@ -750,19 +797,19 @@ describe('API siklus penggajian', () => {
     const run = lines.payload.lines[0].run
 
     expect(run.tax_mode).toBe('ANNUAL')
-    expect(run.tax_category).toBe('B')
-    expect(run.pph21).toBe(917_490)
-    expect(calculationOf(run).terCategory).toBe('B')
+    expect(run.tax_category).toBe('A')
+    expect(run.pph21).toBe(402_350)
+    expect(calculationOf(run).terCategory).toBe('A')
     expect(calculationOf(run).ytd).toEqual({
       gross: 114_994_000,
-      tax: 1_724_910,
+      tax: 2_874_850,
       pension: 3_300_000
     })
 
     const persisted = app.db.connection
       .query('SELECT tax_mode, tax_category FROM payroll_runs WHERE id = ?')
       .get(run.id) as { tax_mode: string; tax_category: string }
-    expect(persisted).toEqual({ tax_mode: 'ANNUAL', tax_category: 'B' })
+    expect(persisted).toEqual({ tax_mode: 'ANNUAL', tax_category: 'A' })
   })
 
   it('mengecualikan periode DRAFT dari YTD', async () => {
@@ -837,14 +884,15 @@ describe('API siklus penggajian', () => {
     expect(afterDelete.payload.employees[0].id).toBe(employeeId)
   })
 
-  it('menolak tanggal tidak valid dan jumlah tanggungan di luar rentang', async () => {
+  it('menolak tanggal tidak valid', async () => {
     const baseEmployee = {
       employee_code: 'PG-INVALID',
       name: 'Karyawan Tidak Valid',
+      department: 'Administrasi',
+      position: 'Staf',
       join_date: `${year}-01-01`,
       basic_salary: 10_000_000,
-      fixed_allowance: 0,
-      family_members: 0
+      fixed_allowance: 0
     }
     const invalidDates: Array<[Record<string, unknown>, string]> = [
       [{ join_date: `${year}-02-30` }, 'Tanggal masuk kerja tidak valid'],
@@ -869,31 +917,11 @@ describe('API siklus penggajian', () => {
       pay_date: `${year}-06-31`
     }), 'Tanggal bayar tidak valid')
 
-    for (const familyMembers of [-1, 1.5, 4]) {
-      expectBadRequest(await api('POST', '/api/payroll/employees', {
-        ...baseEmployee,
-        family_members: familyMembers
-      }), 'tanggungan keluarga')
-    }
-
     const employees = await api('GET', '/api/payroll/employees')
     const periods = await api('GET', '/api/payroll/periods')
     expect(employees.payload.employees).toHaveLength(0)
     expect(periods.payload.periods).toHaveLength(0)
 
-    const employeeId = await createEmployee()
-    const request = await api('POST', '/api/payroll/change-requests', {
-      employee_id: employeeId,
-      field_name: 'family_members',
-      new_value: 4,
-      reason: 'Uji validasi tanggungan',
-      requested_by_role: 'SDM'
-    })
-    expectBadRequest(request, 'tanggungan keluarga')
-    const unchanged = await api('GET', '/api/payroll/employees')
-    expect(unchanged.payload.employees[0].family_members).toBe(0)
-    const requests = await api('GET', '/api/payroll/change-requests')
-    expect(requests.payload.requests).toHaveLength(0)
   })
 
   it('memvalidasi peran permintaan perubahan', async () => {
@@ -931,6 +959,65 @@ describe('API siklus penggajian', () => {
     expect(checks.payload.checks).toHaveLength(0)
 
     await addOkControls(periodId)
+  })
+
+  it('mengizinkan admin melakukan verifikasi dan rekonsiliasi', async () => {
+    const { periodId } = await preparePayroll()
+    expect((await approvePeriod(periodId)).status).toBe(200)
+    const controls = await api('GET', `/api/payroll/periods/${periodId}/controls`)
+
+    const verification = await api('POST', `/api/payroll/periods/${periodId}/controls`, {
+      kind: 'PAYEE_VERIFICATION',
+      verified_count: controls.payload.suggested.payeeCount
+    })
+    expect(verification.status).toBe(200)
+    expect(verification.payload.status).toBe('OK')
+
+    const reconciliation = await api('POST', `/api/payroll/periods/${periodId}/controls`, {
+      kind: 'RECONCILIATION',
+      bank_total: controls.payload.suggested.netTotal
+    })
+    expect(reconciliation.status).toBe(200)
+    expect(reconciliation.payload.status).toBe('OK')
+  })
+
+  it('rekonsiliasi bank memakai rupiah bulat untuk gaji bersih berdesimal', async () => {
+    const employeeId = await createEmployee({ basic_salary: 4_000_000, fixed_allowance: 1_000_000 })
+    const periodId = await createPeriod(`${year}-01`, `${year}-01-31`)
+    await putInput(periodId, employeeId, { thr_amount: 416_666.67 })
+    await runPayroll(periodId)
+    expect((await approvePeriod(periodId)).status).toBe(200)
+
+    const controls = await api('GET', `/api/payroll/periods/${periodId}/controls`)
+    expect(controls.payload.suggested.netTotal).toBe(5_202_558)
+
+    const reconciliation = await api('POST', `/api/payroll/periods/${periodId}/controls`, {
+      kind: 'RECONCILIATION',
+      bank_total: 5_202_558
+    })
+    expect(reconciliation.status).toBe(200)
+    expect(reconciliation.payload.status).toBe('OK')
+    expect(reconciliation.payload.difference).toBe(0)
+  })
+
+  it('mengekspor Excel dan merinci porsi BPJS di jurnal', async () => {
+    const { periodId } = await preparePayroll()
+    expect((await approvePeriod(periodId)).status).toBe(200)
+
+    const journals = await api('GET', '/api/payroll/journals')
+    const bpjsLine = journals.payload.journals
+      .flatMap((entry: any) => entry.lines)
+      .find((line: any) => line.account_code === '2130')
+    expect(bpjsLine.memo).toContain('karyawan')
+    expect(bpjsLine.memo).toContain('perusahaan')
+
+    const response = await fetch(base + `/api/payroll/periods/${periodId}/export`, {
+      headers: { Cookie: sessionCookie }
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('spreadsheetml')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    expect(String.fromCharCode(bytes[0], bytes[1])).toBe('PK')
   })
 
   it('memvalidasi peran persetujuan periode', async () => {
@@ -1079,13 +1166,39 @@ describe('API siklus penggajian', () => {
     })).status).toBe(200)
   })
 
+  it('tidak menandai run basi setelah periode dibayar', async () => {
+    const { employeeId, periodId } = await preparePayroll()
+    expect((await approvePeriod(periodId)).status).toBe(200)
+    await addOkControls(periodId)
+    expect((await api('POST', `/api/payroll/periods/${periodId}/pay`, {
+      operator_role: 'KEUANGAN'
+    })).status).toBe(200)
+
+    const request = await api('POST', '/api/payroll/change-requests', {
+      employee_id: employeeId,
+      field_name: 'bank_name',
+      new_value: 'BNI',
+      reason: 'Melengkapi nama bank setelah pembayaran',
+      requested_by_role: 'SDM'
+    })
+    expect(request.status).toBe(201)
+    expect((await api('POST', `/api/payroll/change-requests/${request.payload.id}/decide`, {
+      decision: 'APPROVED',
+      operator_role: 'SDM_MANAGER'
+    })).status).toBe(200)
+
+    const lines = await api('GET', `/api/payroll/periods/${periodId}/lines`)
+    expect(lines.payload.lines[0].employee.bank_name).toBe('BNI')
+    expect(lines.payload.lines[0].stale).toBe(false)
+  })
+
   it('mengunci perubahan perhitungan selama periode disetujui belum dibayar', async () => {
     const { employeeId, periodId } = await preparePayroll()
     expect((await approvePeriod(periodId)).status).toBe(200)
 
     for (const [field, value] of [
       ['basic_salary', 12_000_000],
-      ['ptkp_status', 'TK1']
+      ['fixed_allowance', 2_000_000]
     ] as const) {
       const request = await api('POST', '/api/payroll/change-requests', {
         employee_id: employeeId,
@@ -1123,7 +1236,7 @@ describe('API siklus penggajian', () => {
     const wrong = await fetch(base + '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'sdm@finova.local', password: 'salah' })
+      body: JSON.stringify({ email: 'sdm@flaekis.local', password: 'salah' })
     })
     expect(wrong.status).toBe(401)
 

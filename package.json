@@ -1,10 +1,10 @@
 {
-  "name": "finova-penggajian",
+  "name": "flaekis-sia",
   "private": true,
   "version": "1.0.0",
-  "productName": "Finova",
-  "description": "Sistem Akuntansi Indonesia — backend Bun (bun:sqlite) dengan frontend Svelte + Vite, dijalankan di peramban",
-  "author": "Finova",
+  "productName": "Flaekis SIA",
+  "description": "Flaekis SIA — kasir, siklus pendapatan maid cafe, dan buku besar (Bun + Svelte 5)",
+  "author": "Flaekis",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",

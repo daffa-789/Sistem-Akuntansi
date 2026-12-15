@@ -1,21 +1,19 @@
 // Endpoint Siklus Penggajian / SDM.
 //
-// Alur: karyawan -> periode -> input kehadiran/lembur -> hitung -> setujui
+// Alur: karyawan -> periode -> input kehadiran -> hitung -> setujui
 // (jurnal akrual) -> bayar (jurnal kas). Semua perubahan dicatat di audit_logs.
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import * as XLSX from 'xlsx/xlsx.mjs'
 import { AppError } from '../errors'
 import { assertBalanced, roundMoney, type AmountedLine } from '../domain'
 import {
-  PTKP_AMOUNT,
-  TER_CATEGORY,
   calculatePayroll,
   jpWageCap,
   progressiveTax,
   suggestThrAmount,
   terRate,
-  type PtkpStatus,
   type TaxMode
 } from '../payroll-domain'
 import { localTimestamp } from '../lib/format'
@@ -26,6 +24,11 @@ type Handler = (ctx: Ctx) => Response | Promise<Response>
 
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const rupiahText = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0
+})
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 const DOCUMENT_MIME: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -58,7 +61,7 @@ function dayCount(start: string, end: string): number {
 // Slide 28 BAB V: delapan dokumen siklus penggajian.
 export const PAYROLL_DOCUMENT_TYPES = [
   ['EMPLOYEE_MASTER', 'Data induk karyawan', 'Identitas, jabatan, status kepegawaian, gaji, dan data rekening.'],
-  ['ATTENDANCE', 'Daftar hadir / catatan waktu kerja', 'Kehadiran, keterlambatan, jam kerja, dan lembur.'],
+  ['ATTENDANCE', 'Daftar hadir / catatan waktu kerja', 'Kehadiran, keterlambatan, dan jam kerja.'],
   ['APPOINTMENT_DECREE', 'SK pengangkatan & perubahan gaji', 'Surat keputusan pengangkatan dan persetujuan perubahan gaji.'],
   ['PAYROLL_REGISTER', 'Daftar gaji', 'Rekap gaji kotor, potongan, dan gaji bersih per periode.'],
   ['PAYSLIP', 'Slip gaji', 'Rincian pendapatan dan potongan tiap karyawan.'],
@@ -70,22 +73,18 @@ export const PAYROLL_DOCUMENT_TYPES = [
 // Slide 30: perubahan data karyawan dan gaji harus mendapat persetujuan.
 const CHANGE_FIELDS = new Set([
   'employee_code', 'name', 'department', 'position', 'employment_type', 'status', 'join_date',
-  'exit_date', 'ptkp_status', 'npwp', 'bank_name', 'bank_account', 'basic_salary',
-  'fixed_allowance', 'jkk_risk_class', 'family_members', 'is_expatriate'
+  'exit_date', 'bank_name', 'bank_account', 'basic_salary', 'fixed_allowance'
 ])
-const NUMERIC_CHANGE_FIELDS = new Set(['basic_salary', 'fixed_allowance', 'jkk_risk_class', 'family_members'])
-const BOOLEAN_CHANGE_FIELDS = new Set(['is_expatriate'])
-const NULLABLE_CHANGE_FIELDS = new Set(['exit_date', 'npwp', 'bank_name', 'bank_account'])
+const NUMERIC_CHANGE_FIELDS = new Set(['basic_salary', 'fixed_allowance'])
+const NULLABLE_CHANGE_FIELDS = new Set(['exit_date', 'bank_name', 'bank_account'])
 const PAYEE_CONTROL_FIELDS = new Set([
   'employee_code', 'name', 'status', 'join_date', 'exit_date', 'bank_name', 'bank_account'
 ])
 const APPROVED_PERIOD_LOCKED_FIELDS = new Set([
-  'status', 'join_date', 'exit_date', 'ptkp_status', 'basic_salary', 'fixed_allowance',
-  'jkk_risk_class', 'family_members', 'is_expatriate'
+  'status', 'join_date', 'exit_date', 'basic_salary', 'fixed_allowance'
 ])
 
 function changeValue(field: string, raw: unknown): unknown {
-  if (BOOLEAN_CHANGE_FIELDS.has(field)) return raw === true || raw === 'true' || raw === 1 || raw === '1' ? 1 : 0
   if (NUMERIC_CHANGE_FIELDS.has(field)) {
     const value = Number(raw)
     if (!Number.isFinite(value)) throw AppError.badRequest(`Nilai ${field} harus berupa angka.`)
@@ -367,10 +366,6 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     const employeeInput = {
       basicSalary: Number(employee.basic_salary),
       fixedAllowance: Number(employee.fixed_allowance),
-      ptkpStatus: employee.ptkp_status as PtkpStatus,
-      jkkRiskClass: Number(employee.jkk_risk_class),
-      familyMembers: Number(employee.family_members),
-      isExpatriate: Number(employee.is_expatriate) === 1,
       prorationFactor: window.prorationFactor,
       activeDays: window.activeDays,
       calendarDays: window.calendarDays
@@ -378,9 +373,6 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     const periodInput = {
       period: period.period,
       absentDays: Number(input.absent_days ?? 0),
-      overtimeHours: Number(input.overtime_hours ?? 0),
-      overtimeDays: Number(input.overtime_days ?? 1),
-      holidayOvertimeHours: Number(input.holiday_overtime_hours ?? 0),
       lateMinutes: Number(input.late_minutes ?? 0),
       thrAmount: Number(input.thr_amount ?? 0),
       otherAllowance: Number(input.other_allowance ?? 0),
@@ -393,10 +385,6 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       employee: {
         basicSalary: employeeInput.basicSalary,
         fixedAllowance: employeeInput.fixedAllowance,
-        ptkpStatus: employeeInput.ptkpStatus,
-        jkkRiskClass: employeeInput.jkkRiskClass,
-        familyMembers: employeeInput.familyMembers,
-        isExpatriate: employeeInput.isExpatriate,
         employeeCode: employee.employee_code,
         name: employee.name,
         bankName: employee.bank_name,
@@ -407,9 +395,6 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       },
       input: {
         absentDays: periodInput.absentDays,
-        overtimeHours: periodInput.overtimeHours,
-        overtimeDays: periodInput.overtimeDays,
-        holidayOvertimeHours: periodInput.holidayOvertimeHours,
         lateMinutes: periodInput.lateMinutes,
         thrAmount: periodInput.thrAmount,
         otherAllowance: periodInput.otherAllowance,
@@ -449,18 +434,34 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     return runs
   }
 
+  function codeAbbr(value: string): string {
+    const letters = value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3)
+    return letters.length >= 2 ? letters.padEnd(3, 'X') : 'UMU'
+  }
+
+  function nextEmployeeCode(department: string, position: string): string {
+    const prefix = `${codeAbbr(department)}-${codeAbbr(position)}`
+    const rows = db
+      .query('SELECT employee_code FROM payroll_employees WHERE company_id = ? AND employee_code LIKE ?')
+      .all(companyId, `${prefix}-%`) as Array<{ employee_code: string }>
+    let last = 0
+    for (const row of rows) {
+      const value = Number(String(row.employee_code).slice(prefix.length + 1))
+      if (Number.isFinite(value) && value > last) last = value
+    }
+    return `${prefix}-${String(last + 1).padStart(3, '0')}`
+  }
+
   function validateEmployee(body: Record<string, unknown>, partial = false): void {
     const code = strField(body, 'employee_code')
     const name = strField(body, 'name')
     const joinDate = strField(body, 'join_date')
-    const ptkp = strField(body, 'ptkp_status') || 'TK0'
-    const risk = numField(body, 'jkk_risk_class', 1)
     const employment = strField(body, 'employment_type') || 'PKWTT'
     const status = strField(body, 'status') || 'ACTIVE'
     const exitDate = strField(body, 'exit_date')
-    const family = numField(body, 'family_members')
-    if (!partial || body.employee_code !== undefined) {
-      if (!code) throw AppError.badRequest('Kode karyawan wajib diisi.')
+    if (body.employee_code !== undefined && !code) throw AppError.badRequest('Kode karyawan wajib diisi.')
+    if (!partial && (!strField(body, 'department') || !strField(body, 'position'))) {
+      throw AppError.badRequest('Bagian dan jabatan wajib diisi.')
     }
     if (!partial || body.name !== undefined) {
       if (!name) throw AppError.badRequest('Nama karyawan wajib diisi.')
@@ -471,11 +472,6 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     if (exitDate && !isValidDate(exitDate)) throw AppError.badRequest('Tanggal keluar kerja tidak valid.')
     if (joinDate && exitDate && joinDate > exitDate) {
       throw AppError.badRequest('Tanggal keluar kerja tidak boleh sebelum tanggal masuk.')
-    }
-    if (!(ptkp in PTKP_AMOUNT)) throw AppError.badRequest('Status PTKP tidak dikenal.')
-    if (!Number.isInteger(risk) || risk < 1 || risk > 5) throw AppError.badRequest('Kelas risiko JKK harus 1 sampai 5.')
-    if (!Number.isInteger(family) || family < 0 || family > 3) {
-      throw AppError.badRequest('Jumlah tanggungan keluarga harus bilangan bulat 0 sampai 3.')
     }
     if (!['PKWTT', 'PKWT'].includes(employment)) throw AppError.badRequest('Jenis kontrak tidak dikenal.')
     if (!['ACTIVE', 'INACTIVE'].includes(status)) throw AppError.badRequest('Status karyawan tidak dikenal.')
@@ -519,9 +515,6 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     }],
 
     ['GET', '/api/payroll/parameters', () => Response.json({
-      ptkp: PTKP_AMOUNT,
-      terCategory: TER_CATEGORY,
-      jkkRates: [0.24, 0.54, 0.89, 1.27, 1.74],
       bpjs: {
         kesehatanCap: 12_000_000,
         jpCap: jpWageCap(new Date().toISOString().slice(0, 7)),
@@ -533,11 +526,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
         kesehatanEmployer: 0.04,
         kesehatanEmployee: 0.01
       },
-      terSample: {
-        A: [[5_400_000, terRate('A', 5_400_000)], [10_454_000, terRate('A', 10_454_000)]],
-        B: [[6_200_000, terRate('B', 6_200_000)]],
-        C: [[6_600_000, terRate('C', 6_600_000)]]
-      },
+      terSample: [[5_400_000, terRate('A', 5_400_000)], [10_454_000, terRate('A', 10_454_000)]],
       annualTaxExample: progressiveTax(60_000_000),
       thr: { fullMonths: 12, multiplier: 1, prorated: true }
     })],
@@ -552,35 +541,33 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     ['POST', '/api/payroll/employees', async (ctx) => {
       const body = await readJson(ctx.req)
       validateEmployee(body)
+      const department = strField(body, 'department')
+      const position = strField(body, 'position')
+      const code = strField(body, 'employee_code').toUpperCase() ||
+        nextEmployeeCode(department, position)
       const info = db.run(
         `INSERT INTO payroll_employees
           (company_id, employee_code, name, department, position, employment_type, status, join_date, exit_date,
-           ptkp_status, npwp, bank_name, bank_account, basic_salary, fixed_allowance, jkk_risk_class,
-           family_members, is_expatriate)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           bank_name, bank_account, basic_salary, fixed_allowance)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           companyId,
-          strField(body, 'employee_code').toUpperCase(),
+          code,
           strField(body, 'name'),
-          strField(body, 'department'),
-          strField(body, 'position'),
+          department,
+          position,
           strField(body, 'employment_type') || 'PKWTT',
           strField(body, 'status') || 'ACTIVE',
           strField(body, 'join_date'),
           strField(body, 'exit_date') || null,
-          strField(body, 'ptkp_status') || 'TK0',
-          strField(body, 'npwp') || null,
           strField(body, 'bank_name') || null,
           strField(body, 'bank_account') || null,
           numField(body, 'basic_salary'),
-          numField(body, 'fixed_allowance'),
-          numField(body, 'jkk_risk_class', 1),
-          numField(body, 'family_members'),
-          numField(body, 'is_expatriate') ? 1 : 0
+          numField(body, 'fixed_allowance')
         ]
       )
       const id = Number(info.lastInsertRowid)
-      audit(ctx, 'PAYROLL_EMPLOYEE', id, 'CREATED', { code: strField(body, 'employee_code') })
+      audit(ctx, 'PAYROLL_EMPLOYEE', id, 'CREATED', { code })
       return Response.json({ id }, { status: 201 })
     }],
 
@@ -739,6 +726,20 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       return Response.json({ id: row.id }, { status: 201 })
     }],
 
+    ['DELETE', '/api/payroll/periods/:id', (ctx) => {
+      const period = periodOf(intParam(ctx, 'id'))
+      if (period.status !== 'DRAFT') {
+        throw AppError.badRequest('Periode sudah disetujui atau dibayar; tidak bisa dihapus.')
+      }
+      const role = actorOf(ctx).role
+      if (!['ADMIN', 'SDM', 'PENGGAJIAN'].includes(role)) {
+        throw AppError.badRequest('Penghapusan periode harus dilakukan SDM, penggajian, atau admin.')
+      }
+      db.run('DELETE FROM payroll_periods WHERE id = ? AND company_id = ?', [period.id, companyId])
+      audit(ctx, 'PAYROLL_PERIOD', period.id, 'DELETED', { period: period.period })
+      return Response.json({ ok: true })
+    }],
+
     ['GET', '/api/payroll/periods/:id/lines', (ctx) => {
       const period = periodOf(intParam(ctx, 'id'))
       const employees = activeEmployeesOf(period)
@@ -762,6 +763,10 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
             stale = true
           }
         }
+        // Periode yang sudah dibayar tidak bisa dihitung ulang. Perubahan data
+        // induk setelah pembayaran (mis. nama bank) tidak boleh memunculkan
+        // peringatan "hitung ulang" yang tidak bisa dijalankan.
+        if (period.status === 'PAID') stale = false
         return {
           employee,
           input,
@@ -775,6 +780,177 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
         }
       })
       return Response.json({ period, lines })
+    }],
+
+    ['GET', '/api/payroll/periods/:id/export', (ctx) => {
+      const period = periodOf(intParam(ctx, 'id'))
+      const employees = activeEmployeesOf(period)
+      const employeeIds = new Set(employees.map((employee) => Number(employee.id)))
+      const runs = new Map(latestRuns(period.id, employeeIds).map((run) => [Number(run.employee_id), run]))
+      const inputs = new Map(
+        (db
+          .query('SELECT * FROM payroll_inputs WHERE company_id = ? AND period_id = ?')
+          .all(companyId, period.id) as AnyRow[])
+          .map((input) => [Number(input.employee_id), input])
+      )
+      const company = db.query('SELECT name FROM companies WHERE id = ?').get(companyId) as AnyRow | null
+      const [periodYear, periodMonth] = period.period.split('-').map(Number)
+      const periodLabel = new Date(Date.UTC(periodYear, periodMonth - 1, 1))
+        .toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+      const numeric = (value: unknown) => Number(value || 0)
+
+      const payrollHeader = [
+        'No', 'Kode', 'Nama', 'Bagian', 'Jabatan', 'Status pajak', 'Hari absen',
+        'Gaji pokok', 'Tunjangan tetap', 'THR', 'Tunjangan lain', 'Potongan absen',
+        'Gaji kotor', 'BPJS Kesehatan', 'JHT', 'JP', 'PPh 21', 'Potongan lain',
+        'Gaji bersih', 'BPJS perusahaan', 'Total biaya perusahaan'
+      ]
+      const payrollRows = employees.map((employee, index) => {
+        const run = runs.get(Number(employee.id))
+        const input = inputs.get(Number(employee.id))
+        const calculation = run ? JSON.parse(String(run.calculation_json || '{}')) : {}
+        return [
+          index + 1,
+          String(employee.employee_code || ''),
+          String(employee.name || ''),
+          String(employee.department || ''),
+          String(employee.position || ''),
+          run ? (run.tax_mode === 'ANNUAL' ? 'Pasal 17' : `TER ${run.tax_category || 'A'}`) : 'Belum dihitung',
+          numeric(input?.absent_days),
+          numeric(employee.basic_salary),
+          numeric(employee.fixed_allowance),
+          numeric(run?.thr_amount),
+          numeric(run?.other_allowance),
+          numeric(calculation.absenceDeduction),
+          numeric(run?.gross_cash),
+          numeric(run?.bpjs_kesehatan_employee),
+          numeric(run?.jht_employee),
+          numeric(run?.jp_employee),
+          numeric(run?.pph21),
+          numeric(run?.other_deduction),
+          numeric(run?.net_pay),
+          numeric(run?.employer_contribution),
+          numeric(run?.employer_cost)
+        ]
+      })
+      const payrollTotals = payrollHeader.map((_, column) => column === 0
+        ? 'TOTAL'
+        : column >= 6
+          ? roundMoney(payrollRows.reduce((sum, row) => sum + Number(row[column] || 0), 0))
+          : '')
+      const payrollSheet = XLSX.utils.aoa_to_sheet([
+        [company?.name || 'Finova'],
+        [`Daftar Gaji ${periodLabel}`],
+        [`Status ${period.status} · Tanggal bayar ${period.pay_date || '—'}`],
+        [],
+        payrollHeader,
+        ...payrollRows,
+        payrollTotals
+      ])
+      payrollSheet['!cols'] = [5, 13, 24, 16, 18, 14, 11, 14, 15, 13, 14, 15, 15, 15, 12, 12, 13, 14, 15, 15, 18].map((wch) => ({ wch }))
+      payrollSheet['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 20 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 20 } },
+        { s: { r: 2, c: 0 }, e: { r: 2, c: 20 } }
+      ]
+      payrollSheet['!autofilter'] = { ref: `A5:U${5 + payrollRows.length}` }
+      for (let row = 5; row <= 5 + payrollRows.length; row += 1) {
+        for (let column = 6; column <= 20; column += 1) {
+          const cell = (payrollSheet as AnyRow)[XLSX.utils.encode_cell({ r: row, c: column })]
+          if (cell && typeof cell.v === 'number') cell.z = '#,##0'
+        }
+      }
+
+      const runRows = Array.from(runs.values())
+      const sumRun = (field: string) => roundMoney(runRows.reduce((sum, run) => sum + numeric(run[field]), 0))
+      const totals = periodTotals(period.id)
+      const rekapSheet = XLSX.utils.aoa_to_sheet([
+        [`Rekap Penggajian ${periodLabel}`],
+        [],
+        ['Keterangan', 'Jumlah'],
+        ['Jumlah karyawan', employees.length],
+        ['Jumlah karyawan dihitung', Number(totals.employees)],
+        ['Gaji kotor', sumRun('gross_cash')],
+        ['Potongan absen', roundMoney(runRows.reduce((sum, run) => sum + numeric(JSON.parse(String(run.calculation_json || '{}')).absenceDeduction), 0))],
+        ['BPJS Kesehatan — karyawan (1%)', sumRun('bpjs_kesehatan_employee')],
+        ['BPJS Kesehatan — perusahaan (4%)', sumRun('bpjs_kesehatan_employer')],
+        ['JHT — karyawan (2%)', sumRun('jht_employee')],
+        ['JHT — perusahaan (3,7%)', sumRun('jht_employer')],
+        ['JP — karyawan (1%)', sumRun('jp_employee')],
+        ['JP — perusahaan (2%)', sumRun('jp_employer')],
+        ['JKK — perusahaan', sumRun('jkk_employer')],
+        ['JKM — perusahaan', sumRun('jkm_employer')],
+        ['Total BPJS karyawan', roundMoney(sumRun('bpjs_kesehatan_employee') + sumRun('jht_employee') + sumRun('jp_employee'))],
+        ['Total BPJS perusahaan', sumRun('employer_contribution')],
+        ['PPh 21', sumRun('pph21')],
+        ['Potongan lain', sumRun('other_deduction')],
+        ['Gaji bersih', sumRun('net_pay')],
+        ['Total biaya perusahaan', sumRun('employer_cost')]
+      ])
+      rekapSheet['!cols'] = [{ wch: 38 }, { wch: 20 }]
+      rekapSheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }]
+      for (let row = 3; row <= 21; row += 1) {
+        const cell = (rekapSheet as AnyRow)[XLSX.utils.encode_cell({ r: row, c: 1 })]
+        if (cell && typeof cell.v === 'number') cell.z = '#,##0'
+      }
+
+      const journalIds = [period.accrual_journal_id, period.payment_journal_id].filter(Boolean)
+      const journalLines = journalIds.length
+        ? (db
+          .query(
+            `SELECT je.voucher_no, je.entry_date, je.description, a.code AS account_code,
+                    a.name AS account_name, l.debit, l.credit, l.memo
+             FROM journal_entries je
+             JOIN journal_lines l ON l.journal_entry_id = je.id
+             JOIN accounts a ON a.id = l.account_id
+             WHERE je.id IN (${journalIds.map(() => '?').join(',')})
+             ORDER BY je.id, l.id`
+          )
+          .all(...journalIds) as AnyRow[])
+        : []
+      const journalRows = journalLines.map((line) => [
+        String(line.voucher_no || ''),
+        String(line.entry_date || ''),
+        String(line.description || ''),
+        String(line.account_code || ''),
+        String(line.account_name || ''),
+        numeric(line.debit),
+        numeric(line.credit),
+        String(line.memo || '')
+      ])
+      const journalTotals = ['TOTAL', '', '', '', '',
+        roundMoney(journalRows.reduce((sum, row) => sum + Number(row[5]), 0)),
+        roundMoney(journalRows.reduce((sum, row) => sum + Number(row[6]), 0)), '']
+      const journalSheet = XLSX.utils.aoa_to_sheet([
+        ['Jurnal Penggajian', periodLabel],
+        [],
+        ['Voucher', 'Tanggal', 'Keterangan', 'Akun', 'Nama akun', 'Debit', 'Kredit', 'Memo'],
+        ...journalRows,
+        journalTotals
+      ])
+      journalSheet['!cols'] = [{ wch: 19 }, { wch: 13 }, { wch: 34 }, { wch: 9 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 52 }]
+      journalSheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }]
+      journalSheet['!autofilter'] = { ref: `A3:H${3 + journalRows.length}` }
+      for (let row = 3; row <= 3 + journalRows.length; row += 1) {
+        for (const column of [5, 6]) {
+          const cell = (journalSheet as AnyRow)[XLSX.utils.encode_cell({ r: row, c: column })]
+          if (cell && typeof cell.v === 'number') cell.z = '#,##0'
+        }
+      }
+
+      const workbook = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(workbook, payrollSheet, 'Daftar Gaji')
+      XLSX.utils.book_append_sheet(workbook, rekapSheet, 'Rekap')
+      XLSX.utils.book_append_sheet(workbook, journalSheet, 'Jurnal')
+      const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' }) as Uint8Array
+      audit(ctx, 'PAYROLL_PERIOD', period.id, 'EXPORTED', { period: period.period })
+      return new Response(buffer, {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="Daftar-Gaji-${period.period}.xlsx"`,
+          'Cache-Control': 'no-store'
+        }
+      })
     }],
 
     ['GET', '/api/payroll/periods/:id/documents', (ctx) => {
@@ -930,8 +1106,10 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
         suggested: {
           payeeCount: activeEmployeesOf(period).length,
           calculatedCount: Number(totals.employees),
-          netTotal: roundMoney(Number(totals.net)),
-          accountingTotal: roundMoney(accruedNetTotal(period))
+          // Rekonsiliasi bank memakai rupiah bulat: transfer bank tidak memakai sen,
+          // sedangkan perhitungan gaji menyimpan dua desimal.
+          netTotal: Math.round(Number(totals.net)),
+          accountingTotal: Math.round(accruedNetTotal(period))
         }
       })
     }],
@@ -950,10 +1128,10 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       const employees = activeEmployeesOf(period)
       const note = strField(body, 'note')
       const role = actorOf(ctx).role
-      if (kind === 'PAYEE_VERIFICATION' && !['SDM', 'PENGGAJIAN'].includes(role)) {
+      if (kind === 'PAYEE_VERIFICATION' && !['ADMIN', 'SDM', 'PENGGAJIAN'].includes(role)) {
         throw AppError.badRequest('Verifikasi penerima harus dilakukan SDM atau bagian penggajian.')
       }
-      if (kind === 'RECONCILIATION' && !['AKUNTANSI', 'KEUANGAN'].includes(role)) {
+      if (kind === 'RECONCILIATION' && !['ADMIN', 'AKUNTANSI', 'KEUANGAN'].includes(role)) {
         throw AppError.badRequest('Rekonsiliasi harus dilakukan akuntansi atau keuangan.')
       }
       let expected = 0
@@ -966,11 +1144,11 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
         difference = actual - expected
         status = difference === 0 && Number(totals.employees) === expected ? 'OK' : 'MISMATCH'
       } else {
-        expected = roundMoney(Number(totals.net))
-        actual = roundMoney(numField(body, 'bank_total'))
-        difference = roundMoney(actual - expected)
-        const accounting = roundMoney(accruedNetTotal(period))
-        status = Math.abs(difference) < 0.01 && Math.abs(accounting - expected) < 0.01 ? 'OK' : 'MISMATCH'
+        expected = Math.round(Number(totals.net))
+        actual = Math.round(numField(body, 'bank_total'))
+        difference = actual - expected
+        const accounting = Math.round(accruedNetTotal(period))
+        status = difference === 0 && accounting === expected ? 'OK' : 'MISMATCH'
       }
       db.run(
         `INSERT INTO payroll_control_checks
@@ -1000,20 +1178,14 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       const body = await readJson(ctx.req)
       const employee = employeeOf(employeeId)
       const window = activeWindow(employee, period)
-      const overtime = numField(body, 'overtime_hours')
-      const overtimeDays = numField(body, 'overtime_days', 1)
-      const holiday = numField(body, 'holiday_overtime_hours')
       const absent = numField(body, 'absent_days')
       const lateMinutes = numField(body, 'late_minutes')
       const thr = numField(body, 'thr_amount')
       const allowance = numField(body, 'other_allowance')
       const deduction = numField(body, 'other_deduction')
       if (window.activeDays <= 0) throw AppError.badRequest('Karyawan tidak memiliki masa kerja aktif pada periode ini.')
-      if (overtime < 0 || overtime > 80 || holiday < 0 || holiday > 80 || absent < 0 || absent > window.activeDays) {
-        throw AppError.badRequest(`Jam lembur maksimal 80 jam dan absen 0–${window.activeDays} hari pada periode ini.`)
-      }
-      if (!Number.isInteger(overtimeDays) || overtimeDays < 1 || overtimeDays > window.activeDays) {
-        throw AppError.badRequest(`Jumlah hari lembur harus bilangan bulat 1 sampai ${window.activeDays}.`)
+      if (absent < 0 || absent > window.activeDays) {
+        throw AppError.badRequest(`Absen harus 0–${window.activeDays} hari pada periode ini.`)
       }
       if (thr < 0 || allowance < 0 || deduction < 0) {
         throw AppError.badRequest('THR, tunjangan lain, dan potongan lain tidak boleh negatif.')
@@ -1024,14 +1196,11 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       state.db.withTransaction(() => {
         db.run(
           `INSERT INTO payroll_inputs
-            (company_id, period_id, employee_id, absent_days, overtime_hours, overtime_days, holiday_overtime_hours,
+            (company_id, period_id, employee_id, absent_days,
              late_minutes, thr_amount, other_allowance, other_deduction, notes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), datetime('now','localtime'))
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), datetime('now','localtime'))
            ON CONFLICT(period_id, employee_id) DO UPDATE SET
              absent_days = excluded.absent_days,
-             overtime_hours = excluded.overtime_hours,
-             overtime_days = excluded.overtime_days,
-             holiday_overtime_hours = excluded.holiday_overtime_hours,
              late_minutes = excluded.late_minutes,
              thr_amount = excluded.thr_amount,
              other_allowance = excluded.other_allowance,
@@ -1039,7 +1208,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
              notes = excluded.notes,
              updated_at = datetime('now','localtime')`,
           [
-            companyId, periodId, employeeId, absent, overtime, overtimeDays, holiday, lateMinutes,
+            companyId, periodId, employeeId, absent, lateMinutes,
             thr, allowance, deduction,
             strField(body, 'notes') || null
           ]
@@ -1065,14 +1234,14 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
           const version = Number(versionRow.version) + 1
           db.run(
             `INSERT INTO payroll_runs
-              (company_id, period_id, employee_id, version, tax_mode, tax_category, gross_cash, overtime_pay,
+              (company_id, period_id, employee_id, version, tax_mode, tax_category, gross_cash,
                thr_amount, other_allowance, bpjs_kesehatan_employee, bpjs_kesehatan_employer, jht_employee, jht_employer,
                jp_employee, jp_employer, jkk_employer, jkm_employer, tax_bruto, pph21, other_deduction,
                net_pay, employer_contribution, employer_cost, calculation_json)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               companyId, period.id, employee.id, version, result.taxMode, result.terCategory,
-              result.grossCash, result.overtimePay, result.thrAmount, result.otherAllowance,
+              result.grossCash, result.thrAmount, result.otherAllowance,
               result.bpjsKesehatanEmployee, result.bpjsKesehatanEmployer,
               result.jhtEmployee, result.jhtEmployer, result.jpEmployee, result.jpEmployer,
               result.jkkEmployer, result.jkmEmployer, result.taxBruto, result.pph21,
@@ -1130,7 +1299,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
       const lines: AmountedLine[] = [
         { account_id: accountId('5200'), debit: roundMoney(totals.employer_cost), credit: 0, memo: 'Beban gaji & upah karyawan' },
         { account_id: accountId('2110'), debit: 0, credit: roundMoney(totals.net), memo: 'Gaji bersih yang dibayarkan' },
-        { account_id: accountId('2130'), debit: 0, credit: roundMoney(totals.bpjs_employee + totals.bpjs_employer), memo: 'Iuran BPJS karyawan & pemberi kerja' },
+        { account_id: accountId('2130'), debit: 0, credit: roundMoney(totals.bpjs_employee + totals.bpjs_employer), memo: `Iuran BPJS — karyawan ${rupiahText.format(totals.bpjs_employee)} + perusahaan ${rupiahText.format(totals.bpjs_employer)}` },
         { account_id: accountId('2140'), debit: 0, credit: roundMoney(totals.tax), memo: 'PPh 21 yang dipotong' },
         { account_id: accountId('2150'), debit: 0, credit: roundMoney(totals.other_deduction), memo: 'Potongan lain' }
       ].filter((line) => line.debit > 0 || line.credit > 0)

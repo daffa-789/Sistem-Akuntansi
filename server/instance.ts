@@ -12,7 +12,7 @@ export interface InstanceLock {
 }
 
 export function lockPath(dataDir: string): string {
-  return path.join(dataDir, 'finova.lock')
+  return path.join(dataDir, 'flaekis.lock')
 }
 
 export function readLock(dataDir: string): InstanceLock | null {
@@ -50,7 +50,7 @@ export async function serverAlive(port: number): Promise<boolean> {
     })
     if (!response.ok) return false
     const body = (await response.json()) as { service?: string }
-    return body.service === 'finova-api'
+    return body.service === 'flaekis-api'
   } catch {
     return false
   }

@@ -12,26 +12,14 @@
 // permanen. Perubahan PTKP/UMP/PP terbaru perlu diperbarui di sini.
 import { roundMoney } from './domain'
 
-export type PtkpStatus = 'TK0' | 'TK1' | 'TK2' | 'TK3' | 'K0' | 'K1' | 'K2' | 'K3'
 export type TerCategory = 'A' | 'B' | 'C'
 export type TaxMode = 'TER' | 'ANNUAL'
 
-export const PTKP_AMOUNT: Record<PtkpStatus, number> = {
-  TK0: 54_000_000,
-  TK1: 58_500_000,
-  TK2: 63_000_000,
-  TK3: 67_500_000,
-  K0: 58_500_000,
-  K1: 63_000_000,
-  K2: 67_500_000,
-  K3: 72_000_000
-}
-
-export const TER_CATEGORY: Record<PtkpStatus, TerCategory> = {
-  TK0: 'A', TK1: 'A', K0: 'A',
-  TK2: 'B', TK3: 'B', K1: 'B', K2: 'B',
-  K3: 'C'
-}
+// Tarif tunggal: status PTKP, kelas JKK, dan status ekspatriat tidak lagi
+// menjadi data karyawan, sehingga seluruh perhitungan memakai nilai ini.
+const TER_CATEGORY_DEFAULT: TerCategory = 'A'
+const PTKP_DEFAULT = 54_000_000
+const JKK_RATE_DEFAULT = 0.0024
 
 // Pasangan [batas atas bruto bulanan, tarif]. Batas terakhir Infinity.
 type TerBracket = [number, number]
@@ -79,16 +67,11 @@ const TER_C: TerBracket[] = [
 
 const TER_TABLES: Record<TerCategory, TerBracket[]> = { A: TER_A, B: TER_B, C: TER_C }
 
-const JKK_RATES = [0.0024, 0.0054, 0.0089, 0.0127, 0.0174]
 const BPJS_KESEHATAN_CAP = 12_000_000
 
 export interface PayrollEmployeeInput {
   basicSalary: number
   fixedAllowance: number
-  ptkpStatus: PtkpStatus
-  jkkRiskClass: number
-  familyMembers: number
-  isExpatriate: boolean
   prorationFactor?: number
   activeDays?: number
   calendarDays?: number
@@ -97,9 +80,6 @@ export interface PayrollEmployeeInput {
 export interface PayrollPeriodInput {
   period: string
   absentDays: number
-  overtimeHours: number
-  overtimeDays?: number
-  holidayOvertimeHours: number
   /** Menit keterlambatan; dicatat sebagai data waktu kerja, bukan potongan gaji otomatis. */
   lateMinutes?: number
   thrAmount: number
@@ -122,7 +102,6 @@ export interface PayrollCalculation {
   taxCategory: TerCategory | null
   terCategory: TerCategory
   absenceDeduction: number
-  overtimePay: number
   thrAmount: number
   otherAllowance: number
   grossCash: number
@@ -175,22 +154,6 @@ export function progressiveTax(taxableIncome: number): number {
   return tax
 }
 
-function overtimePayOf(
-  basicPlusFixed: number,
-  regularHours: number,
-  overtimeDays: number,
-  holidayHours: number
-): number {
-  const hourly = basicPlusFixed / 173
-  const days = regularHours > 0 ? Math.max(1, Math.floor(overtimeDays)) : 0
-  const firstHours = Math.min(regularHours, days)
-  const rest = Math.max(0, regularHours - firstHours)
-  const first = firstHours * hourly * 1.5
-  const subsequent = rest * hourly * 2
-  const holiday = holidayHours * hourly * 2
-  return roundMoney(first + subsequent + holiday)
-}
-
 /**
  * THR prorata (Permenaker 6/2016): 1 bulan upah setelah 12 bulan masa kerja,
  * atau proporsional untuk masa kerja 1–12 bulan. Upah = gaji pokok + tunjangan tetap.
@@ -225,37 +188,31 @@ export function calculatePayroll(
   )
   const prorationFactor = Math.min(1, Math.max(0, Number(employee.prorationFactor ?? activeDays / calendarDays)))
   const proratedWage = roundMoney(wage * prorationFactor)
+  // Potongan absensi memakai jumlah hari kalender bulan periode (31 untuk
+  // Desember, 30 untuk November, 28/29 untuk Februari), bukan pembagi tetap 30.
+  const dailyWage = wage / calendarDays
   const absenceDeduction = roundMoney(Math.min(
     proratedWage,
-    (wage / 30) * Math.min(calendarDays, Math.max(0, Number(period.absentDays) || 0), activeDays)
+    dailyWage * Math.min(calendarDays, Math.max(0, Number(period.absentDays) || 0), activeDays)
   ))
-  const overtimeDays = Math.max(1, Math.floor(Number(period.overtimeDays) || 1))
-  const overtimePay = overtimePayOf(
-    wage,
-    Math.max(0, Number(period.overtimeHours) || 0),
-    overtimeDays,
-    Math.max(0, Number(period.holidayOvertimeHours) || 0)
-  )
   const thrAmount = roundMoney(Math.max(0, Number(period.thrAmount) || 0))
   const otherAllowance = roundMoney(Math.max(0, Number(period.otherAllowance) || 0))
   const otherDeduction = roundMoney(Math.max(0, Number(period.otherDeduction) || 0))
   const grossCash = roundMoney(Math.max(
     0,
-    proratedWage - absenceDeduction + overtimePay + thrAmount + otherAllowance
+    proratedWage - absenceDeduction + thrAmount + otherAllowance
   ))
 
   // BPJS dipotong dari upah pokok + tunjangan tetap, bukan dari lembur/THR.
   const healthBase = Math.min(proratedWage, BPJS_KESEHATAN_CAP)
-  const extraFamily = Math.max(0, Math.floor(Number(employee.familyMembers) || 0))
-  const bpjsKesehatanEmployee = roundMoney(healthBase * 0.01 * (1 + extraFamily))
+  const bpjsKesehatanEmployee = roundMoney(healthBase * 0.01)
   const bpjsKesehatanEmployer = roundMoney(healthBase * 0.04)
   const jhtEmployee = roundMoney(proratedWage * 0.02)
   const jhtEmployer = roundMoney(proratedWage * 0.037)
-  const jpBase = employee.isExpatriate ? 0 : Math.min(proratedWage, jpWageCap(period.period))
+  const jpBase = Math.min(proratedWage, jpWageCap(period.period))
   const jpEmployee = roundMoney(jpBase * 0.01)
   const jpEmployer = roundMoney(jpBase * 0.02)
-  const riskIndex = Math.min(4, Math.max(0, Math.floor(Number(employee.jkkRiskClass) || 1) - 1))
-  const jkkEmployer = roundMoney(proratedWage * JKK_RATES[riskIndex])
+  const jkkEmployer = roundMoney(proratedWage * JKK_RATE_DEFAULT)
   const jkmEmployer = roundMoney(proratedWage * 0.003)
   const employerContribution = roundMoney(
     bpjsKesehatanEmployer + jhtEmployer + jpEmployer + jkkEmployer + jkmEmployer
@@ -263,14 +220,14 @@ export function calculatePayroll(
 
   // Premi JKK, JKM, dan BPJS Kesehatan 4% pemberi kerja masuk bruto PPh.
   const taxBruto = roundMoney(grossCash + bpjsKesehatanEmployer + jkkEmployer + jkmEmployer)
-  const category = TER_CATEGORY[employee.ptkpStatus]
+  const category = TER_CATEGORY_DEFAULT
   let pph21 = 0
 
   if (period.taxMode === 'ANNUAL') {
     const annualGross = Math.max(0, Number(ytd.gross) || 0) + taxBruto
     const biayaJabatan = Math.min(annualGross * 0.05, 500_000 * 12)
     const pension = Math.max(0, Number(ytd.pension) || 0) + jhtEmployee + jpEmployee
-    const ptkp = PTKP_AMOUNT[employee.ptkpStatus] ?? PTKP_AMOUNT.TK0
+    const ptkp = PTKP_DEFAULT
     const pkp = Math.max(0, annualGross - biayaJabatan - pension - ptkp)
     const annualTax = progressiveTax(pkp)
     pph21 = roundMoney(Math.max(0, annualTax - Math.max(0, Number(ytd.tax) || 0)))
@@ -292,7 +249,6 @@ export function calculatePayroll(
     taxCategory: period.taxMode === 'TER' ? category : null,
     terCategory: category,
     absenceDeduction,
-    overtimePay,
     thrAmount,
     otherAllowance,
     grossCash,
@@ -319,13 +275,14 @@ export function calculatePayroll(
       prorationFactor,
       activeDays,
       calendarDays,
+      dailyWage: roundMoney(dailyWage),
       absenceDeduction,
-      overtimeDays,
+      absentDays: Math.max(0, Math.floor(Number(period.absentDays) || 0)),
       lateMinutes: Math.max(0, Math.floor(Number(period.lateMinutes) || 0)),
       healthBase,
       jpBase,
-      jkkRate: JKK_RATES[riskIndex],
-      ptkp: PTKP_AMOUNT[employee.ptkpStatus] ?? PTKP_AMOUNT.TK0,
+      jkkRate: JKK_RATE_DEFAULT,
+      ptkp: PTKP_DEFAULT,
       terCategory: category,
       ytd
     }

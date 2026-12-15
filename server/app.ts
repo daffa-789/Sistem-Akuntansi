@@ -1,4 +1,4 @@
-// Pabrik aplikasi Finova — bootstrap DB + router API + penyaji SPA.
+// Pabrik aplikasi Flaekis SIA — bootstrap DB + router API + penyaji SPA.
 //
 // Dipakai oleh server/index.ts (CLI) dan scripts/start.mjs (web produksi).
 // Satu definisi rute dipakai untuk pengembangan maupun penyajian web.
@@ -17,7 +17,7 @@ import { accountsRoutes } from './routes/accounts'
 import { authRoutes } from './routes/auth'
 import { payrollRoutes } from './routes/payroll'
 import { revenueRoutes } from './routes/revenue'
-import { expenditureRoutes } from './routes/expenditure'
+import { reportsRoutes } from './routes/reports'
 
 export type ServerHandle = ReturnType<typeof Bun.serve>
 
@@ -59,15 +59,15 @@ export function createFinovaApp(overrides: AppOverrides = {}): FinovaApp {
     ['GET', '/api/health', () =>
       Response.json({
         ok: true,
-        service: 'finova-api',
+        service: 'flaekis-api',
         runtime: 'bun',
         version: config.version
       })],
     ...authRoutes(auth),
     ...accountsRoutes(state),
-    ...payrollRoutes(state),
     ...revenueRoutes(state),
-    ...expenditureRoutes(state)
+    ...payrollRoutes(state),
+    ...reportsRoutes(state)
   ] as Array<[string, string, (ctx: any) => Response | Promise<Response>]>) {
     router.add(method, pattern, handler)
   }
@@ -88,7 +88,7 @@ export function createFinovaApp(overrides: AppOverrides = {}): FinovaApp {
         hostname: '127.0.0.1',
         fetch: (req) => router.dispatch(req),
         error(err) {
-          console.error('[Finova] server error:', err)
+          console.error('[Flaekis] server error:', err)
           return Response.json(
             { message: 'Terjadi kesalahan internal pada server.' },
             { status: 500 }

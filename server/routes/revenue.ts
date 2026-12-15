@@ -1,18 +1,19 @@
-// Endpoint Siklus Pendapatan (BAB V.pptx bagian B).
+// Endpoint Siklus Pendapatan Flaekis SIA (BAB V.pptx bagian B).
 //
-// Alur: pesanan penjualan (SO) -> penyajian/pengiriman -> faktur penjualan
-// (tunai langsung kas, kredit lewat persetujuan manajer) -> penerimaan kas
-// (BKM) -> setoran bank. Pemisahan tugas: penjualan, gudang, penagihan
-// (akuntansi), dan penerimaan kas (keuangan) adalah akun login berbeda.
+// Alur kasir:
+//   pesanan (menu + opsional layanan maid privat & meja privasi)
+//   -> tugaskan maid -> konfirmasi maid masuk melayani
+//   -> layanan selesai (meja privasi otomatis ter-uncheck / tersedia)
+//   -> bayar (faktur + jurnal pendapatan diposting ke buku besar).
 import { AppError } from '../errors'
 import { assertBalanced, roundMoney, type AmountedLine } from '../domain'
 import {
-  assertCreditAllowed,
-  assertReceiptAmount,
+  MENU_CATEGORIES,
+  ORDER_TYPES,
+  PAYMENT_METHODS,
   buildOrderItems,
   cashAccountCodeFor,
-  creditAvailable,
-  invoiceRemaining,
+  grandTotal,
   orderTotal,
   type OrderItemInput
 } from '../revenue-domain'
@@ -22,23 +23,33 @@ import { intParam, readJson, strField, type AppState, type Ctx } from '../http/r
 type AnyRow = Record<string, any>
 type Handler = (ctx: Ctx) => Response | Promise<Response>
 
-const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const ACTIVE_SQL = "('MENUNGGU','DITUGASKAN','DILAYANI')"
 
-// Bagian B BAB V: enam dokumen siklus pendapatan.
-export const REVENUE_DOCUMENT_TYPES = [
-  ['SALES_ORDER', 'Pesanan penjualan (sales order)', 'Catatan pesanan pelanggan beserta menu, jumlah, dan harga.'],
-  ['DELIVERY_NOTE', 'Dokumen penyajian / surat jalan', 'Bukti pesanan telah disajikan atau dikirim ke pelanggan.'],
-  ['SALES_INVOICE', 'Faktur penjualan', 'Dokumen penagihan atas pesanan yang sudah disajikan.'],
-  ['CASH_RECEIPT', 'Bukti penerimaan kas', 'Bukti penerimaan pembayaran pelanggan.'],
-  ['BANK_DEPOSIT', 'Bukti setoran bank', 'Bukti penyetoran kas ke rekening bank perusahaan.'],
-  ['RECEIVABLE_CARD', 'Kartu piutang pelanggan', 'Catatan mutasi piutang setiap pelanggan.']
-] as const
+const STATUS_LABEL: Record<string, string> = {
+  MENUNGGU: 'Menunggu',
+  DITUGASKAN: 'Maid ditugaskan',
+  DILAYANI: 'Sedang dilayani',
+  SELESAI: 'Layanan selesai',
+  DIBAYAR: 'Dibayar',
+  DIBATALKAN: 'Dibatalkan'
+}
+
+const PAYMENT_LABEL: Record<string, string> = {
+  TUNAI: 'Tunai',
+  QRIS: 'QRIS',
+  DEBIT: 'Kartu debit'
+}
 
 function isValidDate(value: string): boolean {
   if (!DATE_RE.test(value)) return false
   const date = new Date(`${value}T00:00:00.000Z`)
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+function todayISO(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
 function numField(body: Record<string, unknown>, key: string, fallback = 0): number {
@@ -49,16 +60,9 @@ function numField(body: Record<string, unknown>, key: string, fallback = 0): num
   return value
 }
 
-function lastDayOf(period: string): string {
-  const [year, month] = period.split('-').map(Number)
-  const day = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  return `${period}-${String(day).padStart(2, '0')}`
-}
-
-function addDays(date: string, days: number): string {
-  const next = new Date(`${date}T00:00:00.000Z`)
-  next.setUTCDate(next.getUTCDate() + days)
-  return next.toISOString().slice(0, 10)
+function boolField(body: Record<string, unknown>, key: string): boolean {
+  const raw = body[key]
+  return raw === true || raw === 1 || raw === '1' || raw === 'true'
 }
 
 export function revenueRoutes(state: AppState): Array<[string, string, Handler]> {
@@ -88,7 +92,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     return row.id
   }
 
-  /** Nomor dokumen berurutan per bulan: SO-202606-001, FJ-202606-001, BKM-202606-001. */
+  /** Nomor dokumen berurutan per bulan: ORD-202612-001, FJ-202612-001. */
   function nextDocNo(prefix: string, table: string, column: string, date: string): string {
     const stamp = date.slice(0, 7).replace('-', '')
     const fullPrefix = `${prefix}-${stamp}-`
@@ -106,9 +110,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
   function nextVoucher(period: string): string {
     const prefix = `REV-${period}-`
     const last = db
-      .query(
-        'SELECT voucher_no FROM journal_entries WHERE company_id = ? AND voucher_no LIKE ? ORDER BY id DESC LIMIT 1'
-      )
+      .query('SELECT voucher_no FROM journal_entries WHERE company_id = ? AND voucher_no LIKE ? ORDER BY id DESC LIMIT 1')
       .get(companyId, `${prefix}%`) as { voucher_no: string } | null
     let sequence = 1
     if (last) {
@@ -120,7 +122,6 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
 
   function postJournal(
     ctx: Ctx,
-    period: string,
     entryDate: string,
     description: string,
     lines: AmountedLine[]
@@ -136,7 +137,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     if (!accountingPeriod) throw AppError.badRequest('Tanggal jurnal belum memiliki periode akuntansi.')
     if (accountingPeriod.status !== 'OPEN') throw AppError.badRequest('Periode akuntansi telah ditutup.')
 
-    const voucherNo = nextVoucher(period)
+    const voucherNo = nextVoucher(entryDate.slice(0, 7))
     const info = db.run(
       `INSERT INTO journal_entries (company_id, period_id, voucher_no, entry_date, description, source, status, created_by, posted_by, posted_at)
        VALUES (?, ?, ?, ?, ?, 'REVENUE', 'POSTED', ?, ?, ?)`,
@@ -153,14 +154,6 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     return entryId
   }
 
-  function customerOf(id: number): AnyRow {
-    const row = db
-      .query('SELECT * FROM revenue_customers WHERE id = ? AND company_id = ?')
-      .get(id, companyId) as AnyRow | null
-    if (!row) throw AppError.notFound('Pelanggan tidak ditemukan.')
-    return row
-  }
-
   function menuOf(id: number): AnyRow {
     const row = db
       .query('SELECT * FROM revenue_menu_items WHERE id = ? AND company_id = ?')
@@ -169,15 +162,35 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     return row
   }
 
+  function tableOf(id: number): AnyRow {
+    const row = db
+      .query('SELECT * FROM revenue_privacy_tables WHERE id = ? AND company_id = ?')
+      .get(id, companyId) as AnyRow | null
+    if (!row) throw AppError.notFound('Meja privasi tidak ditemukan.')
+    return row
+  }
+
+  function maidOf(id: number): AnyRow {
+    const row = db
+      .query('SELECT * FROM revenue_maids WHERE id = ? AND company_id = ?')
+      .get(id, companyId) as AnyRow | null
+    if (!row) throw AppError.notFound('Maid tidak ditemukan.')
+    return row
+  }
+
+  function serviceOf(id: number): AnyRow {
+    const row = db
+      .query('SELECT * FROM revenue_private_services WHERE id = ? AND company_id = ?')
+      .get(id, companyId) as AnyRow | null
+    if (!row) throw AppError.notFound('Layanan maid privat tidak ditemukan.')
+    return row
+  }
+
   function orderOf(id: number): AnyRow {
     const row = db
-      .query(
-        `SELECT o.*, c.name AS customer_name, c.customer_type, c.credit_limit
-         FROM revenue_orders o JOIN revenue_customers c ON c.id = o.customer_id
-         WHERE o.id = ? AND o.company_id = ?`
-      )
+      .query('SELECT * FROM revenue_orders WHERE id = ? AND company_id = ?')
       .get(id, companyId) as AnyRow | null
-    if (!row) throw AppError.notFound('Pesanan penjualan tidak ditemukan.')
+    if (!row) throw AppError.notFound('Pesanan tidak ditemukan.')
     return row
   }
 
@@ -187,223 +200,292 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       .all(orderId) as AnyRow[]
   }
 
-  function orderTotalOf(orderId: number): number {
-    const row = db
-      .query('SELECT COALESCE(SUM(line_total), 0) AS total FROM revenue_order_items WHERE order_id = ?')
-      .get(orderId) as { total: number }
-    return roundMoney(Number(row.total))
+  function orderEventsOf(orderId: number): AnyRow[] {
+    return db
+      .query('SELECT * FROM revenue_order_events WHERE order_id = ? ORDER BY id')
+      .all(orderId) as AnyRow[]
   }
 
-  function invoiceOf(id: number): AnyRow {
-    const row = db
+  /** Meja privasi sedang terpakai bila ada pesanan aktif yang merujuknya. */
+  function activeOrderForTable(tableId: number): AnyRow | null {
+    return db
       .query(
-        `SELECT i.*, o.order_no, o.payment_type, c.name AS customer_name, c.customer_type
-         FROM revenue_invoices i
-         JOIN revenue_orders o ON o.id = i.order_id
-         JOIN revenue_customers c ON c.id = i.customer_id
-         WHERE i.id = ? AND i.company_id = ?`
+        `SELECT o.id, o.order_no, o.status, o.customer_name, o.service_name, m.name AS maid_name
+         FROM revenue_orders o LEFT JOIN revenue_maids m ON m.id = o.maid_id
+         WHERE o.company_id = ? AND o.privacy_table_id = ? AND o.status IN ${ACTIVE_SQL}
+         ORDER BY o.id DESC LIMIT 1`
       )
-      .get(id, companyId) as AnyRow | null
-    if (!row) throw AppError.notFound('Faktur penjualan tidak ditemukan.')
-    return row
+      .get(companyId, tableId) as AnyRow | null
   }
 
-  function receiptOf(id: number): AnyRow {
-    const row = db
-      .query('SELECT * FROM revenue_receipts WHERE id = ? AND company_id = ?')
-      .get(id, companyId) as AnyRow | null
-    if (!row) throw AppError.notFound('Bukti penerimaan kas tidak ditemukan.')
-    return row
-  }
-
-  /** Piutang berjalan pelanggan: total sisa faktur OPEN. */
-  function outstandingOf(customerId: number): number {
-    const row = db
+  /** Pesanan aktif yang sedang memakai seorang maid. */
+  function activeOrderForMaid(maidId: number, excludeOrderId = 0): AnyRow | null {
+    return db
       .query(
-        `SELECT COALESCE(SUM(amount - paid), 0) AS outstanding
-         FROM revenue_invoices WHERE company_id = ? AND customer_id = ? AND status = 'OPEN'`
+        `SELECT o.id, o.order_no, o.status, o.customer_name, o.service_name
+         FROM revenue_orders o
+         WHERE o.company_id = ? AND o.maid_id = ? AND o.status IN ${ACTIVE_SQL} AND o.id <> ?
+         ORDER BY o.id DESC LIMIT 1`
       )
-      .get(companyId, customerId) as { outstanding: number }
-    return roundMoney(Number(row.outstanding))
+      .get(companyId, maidId, excludeOrderId) as AnyRow | null
   }
 
-  function validateCustomer(body: Record<string, unknown>): void {
-    if (!strField(body, 'customer_code')) throw AppError.badRequest('Kode pelanggan wajib diisi.')
-    if (!strField(body, 'name')) throw AppError.badRequest('Nama pelanggan wajib diisi.')
-    const type = strField(body, 'customer_type') || 'TUNAI'
-    if (!['TUNAI', 'MEMBER', 'KORPORAT'].includes(type)) {
-      throw AppError.badRequest('Tipe pelanggan tidak dikenal.')
-    }
-    if (numField(body, 'credit_limit') < 0) throw AppError.badRequest('Limit kredit tidak boleh negatif.')
+  function addEvent(orderId: number, event: string, ctx: Ctx, note: string | null): void {
+    const actor = actorOf(ctx)
+    db.run(
+      `INSERT INTO revenue_order_events (company_id, order_id, event, actor_id, actor_name, note)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [companyId, orderId, event, actor.id, actor.name, note]
+    )
   }
 
-  function validateMenu(body: Record<string, unknown>): void {
-    if (!strField(body, 'item_code')) throw AppError.badRequest('Kode menu wajib diisi.')
-    if (!strField(body, 'name')) throw AppError.badRequest('Nama menu wajib diisi.')
-    const category = strField(body, 'category') || 'MINUMAN'
-    if (!['MINUMAN', 'MAKANAN', 'DESSERT', 'PAKET_EVENT', 'MERCH'].includes(category)) {
-      throw AppError.badRequest('Kategori menu tidak dikenal.')
+  function enrichOrder(order: AnyRow): AnyRow {
+    const table = order.privacy_table_id
+      ? (db
+          .query('SELECT id, table_code, name FROM revenue_privacy_tables WHERE id = ?')
+          .get(order.privacy_table_id) as AnyRow | null)
+      : null
+    const maid = order.maid_id
+      ? (db
+          .query('SELECT id, maid_code, name FROM revenue_maids WHERE id = ?')
+          .get(order.maid_id) as AnyRow | null)
+      : null
+    return {
+      ...order,
+      private_service: Number(order.private_service) === 1,
+      status_label: STATUS_LABEL[String(order.status)] || order.status,
+      payment_label: PAYMENT_LABEL[String(order.payment_method)] || order.payment_method,
+      table_code: table?.table_code ?? null,
+      table_name: table?.name ?? null,
+      maid_code: maid?.maid_code ?? null,
+      maid_name: maid?.name ?? null,
+      items: orderItemsOf(order.id)
     }
-    if (numField(body, 'unit_price') < 0) throw AppError.badRequest('Harga jual tidak boleh negatif.')
   }
 
   return [
-    ['GET', '/api/revenue/customers', () => {
-      const rows = db
-        .query('SELECT * FROM revenue_customers WHERE company_id = ? ORDER BY customer_code')
-        .all(companyId)
-      return Response.json({ customers: rows })
-    }],
-
-    ['POST', '/api/revenue/customers', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'PENJUALAN'], 'Data pelanggan dikelola oleh bagian penjualan.')
-      const body = await readJson(ctx.req)
-      validateCustomer(body)
-      const type = strField(body, 'customer_type') || 'TUNAI'
-      const info = db.run(
-        `INSERT INTO revenue_customers
-          (company_id, customer_code, name, customer_type, phone, address, credit_limit)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-          companyId,
-          strField(body, 'customer_code').toUpperCase(),
-          strField(body, 'name'),
-          type,
-          strField(body, 'phone'),
-          strField(body, 'address'),
-          type === 'TUNAI' ? 0 : numField(body, 'credit_limit')
-        ]
-      )
-      const id = Number(info.lastInsertRowid)
-      audit(ctx, 'REVENUE_CUSTOMER', id, 'CREATED', { code: strField(body, 'customer_code') })
-      return Response.json({ id }, { status: 201 })
-    }],
-
-    ['PUT', '/api/revenue/customers/:id', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'PENJUALAN'], 'Data pelanggan dikelola oleh bagian penjualan.')
-      const customer = customerOf(intParam(ctx, 'id'))
-      const body = await readJson(ctx.req)
-      validateCustomer(body)
-      const type = strField(body, 'customer_type') || 'TUNAI'
-      db.run(
-        `UPDATE revenue_customers SET customer_code = ?, name = ?, customer_type = ?, phone = ?,
-         address = ?, credit_limit = ?, is_active = ?, updated_at = datetime('now','localtime')
-         WHERE id = ? AND company_id = ?`,
-        [
-          strField(body, 'customer_code').toUpperCase(),
-          strField(body, 'name'),
-          type,
-          strField(body, 'phone'),
-          strField(body, 'address'),
-          type === 'TUNAI' ? 0 : numField(body, 'credit_limit'),
-          numField(body, 'is_active', customer.is_active ? 1 : 0) ? 1 : 0,
-          customer.id,
-          companyId
-        ]
-      )
-      audit(ctx, 'REVENUE_CUSTOMER', customer.id, 'UPDATED', { code: strField(body, 'customer_code') })
-      return Response.json({ ok: true })
-    }],
-
+    // ---------------------------------------------------------------- master
     ['GET', '/api/revenue/menu-items', () => {
       const rows = db
-        .query('SELECT * FROM revenue_menu_items WHERE company_id = ? ORDER BY item_code')
+        .query('SELECT * FROM revenue_menu_items WHERE company_id = ? ORDER BY category, item_code')
         .all(companyId)
       return Response.json({ menu_items: rows })
     }],
 
     ['POST', '/api/revenue/menu-items', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'PENJUALAN'], 'Data menu dikelola oleh bagian penjualan.')
+      assertRole(ctx, ['ADMIN'], 'Data menu dikelola oleh administrator.')
       const body = await readJson(ctx.req)
-      validateMenu(body)
+      const code = strField(body, 'item_code').toUpperCase()
+      const name = strField(body, 'name')
+      if (!code) throw AppError.badRequest('Kode menu wajib diisi.')
+      if (!name) throw AppError.badRequest('Nama menu wajib diisi.')
+      const category = strField(body, 'category') || 'SALTBREAD'
+      if (!MENU_CATEGORIES.includes(category as any)) throw AppError.badRequest('Kategori menu tidak dikenal.')
+      const price = numField(body, 'unit_price')
+      if (price < 0) throw AppError.badRequest('Harga jual tidak boleh negatif.')
+      const exists = db
+        .query('SELECT id FROM revenue_menu_items WHERE company_id = ? AND item_code = ?')
+        .get(companyId, code)
+      if (exists) throw AppError.badRequest(`Kode menu ${code} sudah dipakai.`)
       const info = db.run(
-        `INSERT INTO revenue_menu_items (company_id, item_code, name, category, unit_price)
-         VALUES (?, ?, ?, ?, ?)`,
-        [
-          companyId,
-          strField(body, 'item_code').toUpperCase(),
-          strField(body, 'name'),
-          strField(body, 'category') || 'MINUMAN',
-          numField(body, 'unit_price')
-        ]
+        `INSERT INTO revenue_menu_items (company_id, item_code, name, category, description, unit_price, photo_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [companyId, code, name, category, strField(body, 'description'), roundMoney(price), strField(body, 'photo_url')]
       )
       const id = Number(info.lastInsertRowid)
-      audit(ctx, 'REVENUE_MENU', id, 'CREATED', { code: strField(body, 'item_code') })
+      audit(ctx, 'REVENUE_MENU', id, 'CREATED', { code, name, price })
       return Response.json({ id }, { status: 201 })
     }],
 
     ['PUT', '/api/revenue/menu-items/:id', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'PENJUALAN'], 'Data menu dikelola oleh bagian penjualan.')
+      assertRole(ctx, ['ADMIN'], 'Data menu dikelola oleh administrator.')
       const menu = menuOf(intParam(ctx, 'id'))
       const body = await readJson(ctx.req)
-      validateMenu(body)
+      const name = strField(body, 'name')
+      if (!name) throw AppError.badRequest('Nama menu wajib diisi.')
+      const category = strField(body, 'category') || 'SALTBREAD'
+      if (!MENU_CATEGORIES.includes(category as any)) throw AppError.badRequest('Kategori menu tidak dikenal.')
+      const price = numField(body, 'unit_price')
+      if (price < 0) throw AppError.badRequest('Harga jual tidak boleh negatif.')
       db.run(
-        `UPDATE revenue_menu_items SET item_code = ?, name = ?, category = ?, unit_price = ?,
-         is_active = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+        `UPDATE revenue_menu_items SET name = ?, category = ?, description = ?, unit_price = ?,
+         photo_url = ?, is_active = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
         [
-          strField(body, 'item_code').toUpperCase(),
-          strField(body, 'name'),
-          strField(body, 'category') || 'MINUMAN',
-          numField(body, 'unit_price'),
+          name,
+          category,
+          strField(body, 'description'),
+          roundMoney(price),
+          strField(body, 'photo_url'),
           numField(body, 'is_active', menu.is_active ? 1 : 0) ? 1 : 0,
           menu.id,
           companyId
         ]
       )
-      audit(ctx, 'REVENUE_MENU', menu.id, 'UPDATED', { code: strField(body, 'item_code') })
+      audit(ctx, 'REVENUE_MENU', menu.id, 'UPDATED', { code: menu.item_code, name })
       return Response.json({ ok: true })
     }],
 
+    ['GET', '/api/revenue/privacy-tables', () => {
+      const rows = db
+        .query('SELECT * FROM revenue_privacy_tables WHERE company_id = ? ORDER BY table_code')
+        .all(companyId) as AnyRow[]
+      return Response.json({
+        tables: rows.map((table) => {
+          const active = activeOrderForTable(table.id)
+          return { ...table, occupied: Boolean(active), current_order: active }
+        })
+      })
+    }],
+
+    ['POST', '/api/revenue/privacy-tables', async (ctx) => {
+      assertRole(ctx, ['ADMIN'], 'Data meja privasi dikelola oleh administrator.')
+      const body = await readJson(ctx.req)
+      const code = strField(body, 'table_code').toUpperCase()
+      const name = strField(body, 'name')
+      if (!code) throw AppError.badRequest('Kode meja wajib diisi.')
+      if (!name) throw AppError.badRequest('Nama meja wajib diisi.')
+      const capacity = numField(body, 'capacity', 4)
+      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 20) {
+        throw AppError.badRequest('Kapasitas meja harus bilangan bulat 1 sampai 20.')
+      }
+      const exists = db
+        .query('SELECT id FROM revenue_privacy_tables WHERE company_id = ? AND table_code = ?')
+        .get(companyId, code)
+      if (exists) throw AppError.badRequest(`Kode meja ${code} sudah dipakai.`)
+      const info = db.run(
+        'INSERT INTO revenue_privacy_tables (company_id, table_code, name, capacity) VALUES (?, ?, ?, ?)',
+        [companyId, code, name, capacity]
+      )
+      const id = Number(info.lastInsertRowid)
+      audit(ctx, 'REVENUE_TABLE', id, 'CREATED', { code, name })
+      return Response.json({ id }, { status: 201 })
+    }],
+
+    ['GET', '/api/revenue/maids', () => {
+      const rows = db
+        .query('SELECT * FROM revenue_maids WHERE company_id = ? ORDER BY maid_code')
+        .all(companyId) as AnyRow[]
+      return Response.json({
+        maids: rows.map((maid) => {
+          const active = activeOrderForMaid(maid.id)
+          const status = active ? String(active.status) : 'SIAP'
+          return { ...maid, status, current_order: active }
+        })
+      })
+    }],
+
+    ['POST', '/api/revenue/maids', async (ctx) => {
+      assertRole(ctx, ['ADMIN'], 'Data maid dikelola oleh administrator.')
+      const body = await readJson(ctx.req)
+      const code = strField(body, 'maid_code').toUpperCase()
+      const name = strField(body, 'name')
+      if (!code) throw AppError.badRequest('Kode maid wajib diisi.')
+      if (!name) throw AppError.badRequest('Nama maid wajib diisi.')
+      const exists = db
+        .query('SELECT id FROM revenue_maids WHERE company_id = ? AND maid_code = ?')
+        .get(companyId, code)
+      if (exists) throw AppError.badRequest(`Kode maid ${code} sudah dipakai.`)
+      const info = db.run(
+        'INSERT INTO revenue_maids (company_id, maid_code, name, specialty) VALUES (?, ?, ?, ?)',
+        [companyId, code, name, strField(body, 'specialty')]
+      )
+      const id = Number(info.lastInsertRowid)
+      audit(ctx, 'REVENUE_MAID', id, 'CREATED', { code, name })
+      return Response.json({ id }, { status: 201 })
+    }],
+
+    ['GET', '/api/revenue/services', () => {
+      const rows = db
+        .query('SELECT * FROM revenue_private_services WHERE company_id = ? AND is_active = 1 ORDER BY service_code')
+        .all(companyId)
+      return Response.json({ services: rows })
+    }],
+
+    // ---------------------------------------------------------------- orders
     ['GET', '/api/revenue/orders', () => {
       const rows = db
         .query(
-          `SELECT o.*, c.name AS customer_name, c.customer_type,
-             (SELECT COALESCE(SUM(line_total), 0) FROM revenue_order_items i WHERE i.order_id = o.id) AS total
-           FROM revenue_orders o JOIN revenue_customers c ON c.id = o.customer_id
-           WHERE o.company_id = ?
-           ORDER BY o.order_date DESC, o.id DESC`
+          `SELECT * FROM revenue_orders WHERE company_id = ?
+           ORDER BY CASE status WHEN 'MENUNGGU' THEN 0 WHEN 'DITUGASKAN' THEN 1 WHEN 'DILAYANI' THEN 2
+             WHEN 'SELESAI' THEN 3 WHEN 'DIBAYAR' THEN 4 ELSE 5 END,
+             order_date DESC, id DESC`
         )
         .all(companyId) as AnyRow[]
-      return Response.json({ orders: rows })
+      return Response.json({ orders: rows.map(enrichOrder) })
     }],
 
     ['GET', '/api/revenue/orders/:id', (ctx) => {
       const order = orderOf(intParam(ctx, 'id'))
-      return Response.json({ order: { ...order, total: orderTotalOf(order.id), items: orderItemsOf(order.id) } })
+      return Response.json({ order: { ...enrichOrder(order), events: orderEventsOf(order.id) } })
     }],
 
     ['POST', '/api/revenue/orders', async (ctx) => {
+      assertRole(ctx, ['ADMIN', 'KASIR'], 'Pencatatan pesanan dilakukan oleh kasir.')
       const body = await readJson(ctx.req)
-      const orderDate = strField(body, 'order_date')
+      const orderDate = strField(body, 'order_date') || todayISO()
       if (!isValidDate(orderDate)) throw AppError.badRequest('Tanggal pesanan tidak valid.')
-      const customerId = Number(body.customer_id)
-      if (!Number.isInteger(customerId)) throw AppError.badRequest('Pelanggan tidak valid.')
-      const customer = customerOf(customerId)
-      if (Number(customer.is_active) !== 1) throw AppError.badRequest('Pelanggan tidak aktif.')
       const orderType = strField(body, 'order_type') || 'DINE_IN'
-      if (!['DINE_IN', 'TAKE_AWAY', 'CATERING', 'EVENT'].includes(orderType)) {
-        throw AppError.badRequest('Jenis pesanan tidak dikenal.')
-      }
-      const paymentType = strField(body, 'payment_type') || 'TUNAI'
-      if (!['TUNAI', 'KREDIT'].includes(paymentType)) throw AppError.badRequest('Jenis pembayaran tidak dikenal.')
-      if (paymentType === 'KREDIT' && Number(customer.credit_limit) <= 0) {
-        throw AppError.badRequest('Pelanggan tidak memiliki limit kredit. Gunakan pembayaran tunai.')
-      }
-      const rawItems = Array.isArray(body.items) ? body.items as OrderItemInput[] : []
-      const items = buildOrderItems(rawItems.map((item) => ({
-        ...item,
-        description: item.description || (item.menu_item_id ? String(menuOf(Number(item.menu_item_id)).name) : '')
-      })))
-      const total = orderTotal(items)
-      const orderNo = nextDocNo('SO', 'revenue_orders', 'order_no', orderDate)
+      if (!ORDER_TYPES.includes(orderType as any)) throw AppError.badRequest('Jenis pesanan tidak dikenal.')
+      const paymentMethod = strField(body, 'payment_method') || 'TUNAI'
+      if (!PAYMENT_METHODS.includes(paymentMethod as any)) throw AppError.badRequest('Metode pembayaran tidak dikenal.')
+      const customerName = (strField(body, 'customer_name') || 'Tamu').slice(0, 80)
 
+      const rawItems = Array.isArray(body.items) ? (body.items as AnyRow[]) : []
+      if (!rawItems.length) throw AppError.badRequest('Pesanan harus memiliki sedikitnya satu item menu.')
+      const itemInputs: OrderItemInput[] = rawItems.map((raw) => {
+        const menu = menuOf(Number(raw.menu_item_id))
+        if (Number(menu.is_active) !== 1) throw AppError.badRequest(`Menu ${menu.name} sedang tidak tersedia.`)
+        return {
+          menu_item_id: Number(menu.id),
+          name: String(menu.name),
+          unit_price: Number(menu.unit_price),
+          qty: Number(raw.qty ?? 1)
+        }
+      })
+      const items = buildOrderItems(itemInputs)
+      const subtotal = orderTotal(items)
+
+      const privateService = boolField(body, 'private_service')
+      let service: AnyRow | null = null
+      let table: AnyRow | null = null
+      let servicePrice = 0
+      if (privateService) {
+        const serviceId = Number(body.service_id)
+        if (!Number.isInteger(serviceId) || serviceId <= 0) {
+          throw AppError.badRequest('Pilih paket layanan maid privat.')
+        }
+        service = serviceOf(serviceId)
+        if (Number(service.is_active) !== 1) throw AppError.badRequest('Layanan maid privat sedang tidak tersedia.')
+        const tableId = Number(body.privacy_table_id)
+        if (!Number.isInteger(tableId) || tableId <= 0) {
+          throw AppError.badRequest('Pilih meja privasi untuk layanan maid privat.')
+        }
+        table = tableOf(tableId)
+        if (Number(table.is_active) !== 1) throw AppError.badRequest('Meja privasi sedang tidak tersedia.')
+        const occupied = activeOrderForTable(table.id)
+        if (occupied) {
+          throw AppError.badRequest(`Meja privasi ${table.name} sedang digunakan (${occupied.order_no}).`)
+        }
+        servicePrice = roundMoney(Number(service.price))
+      }
+
+      const total = grandTotal(subtotal, servicePrice)
       let orderId = 0
+      let orderNo = ''
       state.db.withTransaction(() => {
+        orderNo = nextDocNo('ORD', 'revenue_orders', 'order_no', orderDate)
         const info = db.run(
           `INSERT INTO revenue_orders
-            (company_id, order_no, order_date, customer_id, order_type, payment_type, status, notes)
-           VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?)`,
-          [companyId, orderNo, orderDate, customerId, orderType, paymentType, strField(body, 'notes') || null]
+            (company_id, order_no, order_date, customer_name, order_type, payment_method, status, notes,
+             private_service, service_id, service_name, service_price, privacy_table_id,
+             subtotal_menu, total, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, 'MENUNGGU', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            companyId, orderNo, orderDate, customerName, orderType, paymentMethod,
+            strField(body, 'notes') || null,
+            privateService ? 1 : 0, service?.id ?? null, service?.name ?? null, servicePrice,
+            table?.id ?? null, subtotal, total, actorOf(ctx).id
+          ]
         )
         orderId = Number(info.lastInsertRowid)
         for (const item of items) {
@@ -413,391 +495,219 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
             [companyId, orderId, item.menu_item_id, item.description, item.qty, item.unit_price, item.line_total]
           )
         }
-        audit(ctx, 'REVENUE_ORDER', orderId, 'CREATED', { orderNo, total, paymentType })
+        addEvent(
+          orderId,
+          'DIBUAT',
+          ctx,
+          privateService && table && service
+            ? `Pesanan kasir dibuat · ${service.name} · ${table.name} (meja privasi ter-check)`
+            : 'Pesanan kasir dibuat'
+        )
+        audit(ctx, 'REVENUE_ORDER', orderId, 'CREATED', { orderNo, total, privateService })
       })
-      return Response.json({ id: orderId, order_no: orderNo, total }, { status: 201 })
+      return Response.json({ id: orderId, order_no: orderNo, total, status: 'MENUNGGU', private_service: privateService }, { status: 201 })
     }],
 
-    ['POST', '/api/revenue/orders/:id/confirm', (ctx) => {
-      assertRole(ctx, ['ADMIN', 'PENJUALAN'], 'Penerimaan pesanan pelanggan dilakukan bagian penjualan.')
+    ['POST', '/api/revenue/orders/:id/assign-maid', async (ctx) => {
+      assertRole(ctx, ['ADMIN', 'KASIR'], 'Penugasan maid dilakukan oleh kasir.')
       const order = orderOf(intParam(ctx, 'id'))
-      if (order.status !== 'DRAFT') throw AppError.badRequest('Pesanan sudah diproses atau dibatalkan.')
-      db.run(
-        `UPDATE revenue_orders SET status = 'DITERIMA', updated_at = datetime('now','localtime')
-         WHERE id = ? AND company_id = ?`,
-        [order.id, companyId]
-      )
-      audit(ctx, 'REVENUE_ORDER', order.id, 'CONFIRMED', { orderNo: order.order_no })
-      return Response.json({ ok: true })
-    }],
-
-    ['POST', '/api/revenue/orders/:id/serve', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'GUDANG'], 'Penyajian pesanan dicatat bagian gudang / pelayanan.')
-      const order = orderOf(intParam(ctx, 'id'))
-      if (order.status !== 'DITERIMA') {
-        throw AppError.badRequest('Pesanan harus dikonfirmasi bagian penjualan sebelum disajikan.')
+      if (Number(order.private_service) !== 1) {
+        throw AppError.badRequest('Pesanan ini tidak memakai layanan maid privat.')
+      }
+      if (order.status !== 'MENUNGGU') {
+        throw AppError.badRequest(
+          order.status === 'DITUGASKAN' || order.status === 'DILAYANI'
+            ? 'Maid sudah ditugaskan untuk pesanan ini.'
+            : 'Pesanan tidak dapat ditugaskan maid pada status ini.'
+        )
       }
       const body = await readJson(ctx.req)
-      db.run(
-        `UPDATE revenue_orders SET status = 'DISAJIKAN', served_at = datetime('now','localtime'),
-         served_note = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
-        [strField(body, 'served_note') || 'Pesanan disajikan sesuai pesanan penjualan.', order.id, companyId]
-      )
-      audit(ctx, 'REVENUE_ORDER', order.id, 'SERVED', { orderNo: order.order_no })
-      return Response.json({ ok: true })
-    }],
-
-    ['POST', '/api/revenue/orders/:id/approve-credit', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'SDM_MANAGER'], 'Persetujuan penjualan kredit harus dilakukan manajer.')
-      const order = orderOf(intParam(ctx, 'id'))
-      if (order.status === 'DIBATALKAN') throw AppError.badRequest('Pesanan sudah dibatalkan.')
-      if (order.payment_type !== 'KREDIT') {
-        throw AppError.badRequest('Persetujuan kredit hanya untuk pesanan dengan pembayaran kredit.')
-      }
-      if (order.credit_approved_at) throw AppError.badRequest('Pesanan ini sudah disetujui.')
-      const body = await readJson(ctx.req)
-      const total = orderTotalOf(order.id)
-      const outstanding = outstandingOf(order.customer_id)
-      assertCreditAllowed({
-        paymentType: 'KREDIT',
-        customerType: String(order.customer_type),
-        creditLimit: Number(order.credit_limit),
-        outstanding,
-        orderTotal: total,
-        creditApproved: true
-      })
-      db.run(
-        `UPDATE revenue_orders SET credit_approved_by = ?, credit_approved_at = datetime('now','localtime'),
-         credit_approval_note = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
-        [actorOf(ctx).id, strField(body, 'note') || 'Disetujui sesuai limit kredit pelanggan.', order.id, companyId]
-      )
-      audit(ctx, 'REVENUE_ORDER', order.id, 'CREDIT_APPROVED', {
-        orderNo: order.order_no, total, outstanding, limit: Number(order.credit_limit)
-      })
-      return Response.json({ ok: true, remaining: creditAvailable(Number(order.credit_limit), outstanding + total) })
-    }],
-
-    ['POST', '/api/revenue/orders/:id/invoice', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'AKUNTANSI'], 'Penagihan pelanggan dilakukan bagian akuntansi.')
-      const order = orderOf(intParam(ctx, 'id'))
-      if (order.status !== 'DISAJIKAN') {
-        throw AppError.badRequest('Faktur hanya dibuat untuk pesanan yang sudah disajikan.')
-      }
-      const body = await readJson(ctx.req)
-      const invoiceDate = strField(body, 'invoice_date') || order.order_date
-      if (!isValidDate(invoiceDate)) throw AppError.badRequest('Tanggal faktur tidak valid.')
-      const total = orderTotalOf(order.id)
-      if (total <= 0) throw AppError.badRequest('Pesanan belum memiliki item yang dinilai.')
-
-      const revenueAccount = accountId('4100')
-      const receivableAccount = accountId('1130')
-      let invoiceId = 0
-      let invoiceNo = ''
-      let journalId = 0
+      const maidId = Number(body.maid_id)
+      if (!Number.isInteger(maidId) || maidId <= 0) throw AppError.badRequest('Pilih maid yang akan ditugaskan.')
+      const maid = maidOf(maidId)
+      if (Number(maid.is_active) !== 1) throw AppError.badRequest('Maid sedang tidak aktif.')
+      const busy = activeOrderForMaid(maid.id, order.id)
+      if (busy) throw AppError.badRequest(`Maid ${maid.name} sedang bertugas di ${busy.order_no}.`)
 
       state.db.withTransaction(() => {
-        if (order.payment_type === 'KREDIT') {
-          if (!order.credit_approved_at) {
-            throw AppError.badRequest('Penjualan kredit belum disetujui manajer.')
-          }
-          const outstanding = outstandingOf(order.customer_id)
-          assertCreditAllowed({
-            paymentType: 'KREDIT',
-            customerType: String(order.customer_type),
-            creditLimit: Number(order.credit_limit),
-            outstanding,
-            orderTotal: total,
-            creditApproved: true
-          })
-          invoiceNo = nextDocNo('FJ', 'revenue_invoices', 'invoice_no', invoiceDate)
-          const info = db.run(
-            `INSERT INTO revenue_invoices
-              (company_id, invoice_no, invoice_date, order_id, customer_id, amount, due_date, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN')`,
-            [companyId, invoiceNo, invoiceDate, order.id, order.customer_id, total, strField(body, 'due_date') || addDays(invoiceDate, 14)]
-          )
-          invoiceId = Number(info.lastInsertRowid)
-          const lines: AmountedLine[] = [
-            { account_id: receivableAccount, debit: total, credit: 0, memo: 'Piutang usaha pelanggan' },
-            { account_id: revenueAccount, debit: 0, credit: total, memo: 'Pendapatan menu & layanan' }
-          ]
-          journalId = postJournal(
-            ctx,
-            invoiceDate.slice(0, 7),
-            invoiceDate,
-            `Faktur penjualan ${invoiceNo} — ${order.customer_name} (pesanan ${order.order_no})`,
-            lines
-          )
-          db.run('UPDATE revenue_invoices SET accrual_journal_id = ? WHERE id = ?', [journalId, invoiceId])
-        } else {
-          // Penjualan tunai: pendapatan diakui langsung saat kas diterima
-          // (bukti penerimaan kas dibuat otomatis bersama faktur).
-          const method = strField(body, 'method') === 'KAS' ? 'KAS' : 'BANK'
-          const cashAccount = accountId(cashAccountCodeFor(method))
-          invoiceNo = nextDocNo('FJ', 'revenue_invoices', 'invoice_no', invoiceDate)
-          const info = db.run(
-            `INSERT INTO revenue_invoices
-              (company_id, invoice_no, invoice_date, order_id, customer_id, amount, paid, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'PAID')`,
-            [companyId, invoiceNo, invoiceDate, order.id, order.customer_id, total, total]
-          )
-          invoiceId = Number(info.lastInsertRowid)
-          const receiptNo = nextDocNo('BKM', 'revenue_receipts', 'receipt_no', invoiceDate)
-          const receiptInfo = db.run(
-            `INSERT INTO revenue_receipts
-              (company_id, receipt_no, receipt_date, invoice_id, amount, method, deposit_status, deposited_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))`,
-            [
-              companyId, receiptNo, invoiceDate, invoiceId, total, method,
-              method === 'BANK' ? 'DEPOSITED' : 'NOT_DEPOSITED'
-            ]
-          )
-          const receiptId = Number(receiptInfo.lastInsertRowid)
-          const lines: AmountedLine[] = [
-            { account_id: cashAccount, debit: total, credit: 0, memo: 'Penerimaan kas penjualan tunai' },
-            { account_id: revenueAccount, debit: 0, credit: total, memo: 'Pendapatan menu & layanan' }
-          ]
-          journalId = postJournal(
-            ctx,
-            invoiceDate.slice(0, 7),
-            invoiceDate,
-            `Penjualan tunai ${invoiceNo} — ${order.customer_name} (bukti ${receiptNo})`,
-            lines
-          )
-          db.run('UPDATE revenue_receipts SET payment_journal_id = ? WHERE id = ?', [journalId, receiptId])
-        }
         db.run(
-          `UPDATE revenue_orders SET status = 'DIFAKTURKAN', updated_at = datetime('now','localtime')
-           WHERE id = ? AND company_id = ?`,
-          [order.id, companyId]
+          `UPDATE revenue_orders SET maid_id = ?, status = 'DITUGASKAN', maid_assigned_at = ?,
+           updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+          [maid.id, localTimestamp(), order.id, companyId]
         )
-        audit(ctx, 'REVENUE_ORDER', order.id, 'INVOICED', { invoiceNo, total, journalId })
+        addEvent(order.id, 'MAID_DITUGASKAN', ctx, `Maid ${maid.name} (${maid.maid_code}) ditugaskan`)
+        audit(ctx, 'REVENUE_ORDER', order.id, 'MAID_ASSIGNED', { orderNo: order.order_no, maid: maid.name })
       })
-      return Response.json({ ok: true, id: invoiceId, invoice_no: invoiceNo, journalId }, { status: 201 })
+      return Response.json({ ok: true, status: 'DITUGASKAN', maid: { id: maid.id, name: maid.name, maid_code: maid.maid_code } })
+    }],
+
+    ['POST', '/api/revenue/orders/:id/confirm-maid', (ctx) => {
+      assertRole(ctx, ['ADMIN', 'KASIR', 'MAID'], 'Konfirmasi maid masuk dilakukan kasir atau maid.')
+      const order = orderOf(intParam(ctx, 'id'))
+      if (order.status === 'MENUNGGU') {
+        throw AppError.badRequest('Pilih dan tugaskan maid terlebih dahulu sebelum konfirmasi masuk.')
+      }
+      if (order.status === 'DILAYANI') throw AppError.badRequest('Maid sudah dikonfirmasi masuk untuk pesanan ini.')
+      if (order.status !== 'DITUGASKAN') {
+        throw AppError.badRequest('Pesanan tidak menunggu konfirmasi maid masuk.')
+      }
+      const maid = maidOf(Number(order.maid_id))
+      const startedAt = localTimestamp()
+      state.db.withTransaction(() => {
+        db.run(
+          `UPDATE revenue_orders SET status = 'DILAYANI', service_started_at = ?,
+           updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+          [startedAt, order.id, companyId]
+        )
+        addEvent(order.id, 'MAID_MASUK', ctx, `Maid ${maid.name} dikonfirmasi masuk melayani pelanggan`)
+        audit(ctx, 'REVENUE_ORDER', order.id, 'MAID_CONFIRMED', { orderNo: order.order_no, maid: maid.name })
+      })
+      return Response.json({ ok: true, status: 'DILAYANI', service_started_at: startedAt })
+    }],
+
+    ['POST', '/api/revenue/orders/:id/complete-service', (ctx) => {
+      assertRole(ctx, ['ADMIN', 'KASIR', 'MAID'], 'Penyelesaian layanan dilakukan kasir atau maid.')
+      const order = orderOf(intParam(ctx, 'id'))
+      if (order.status === 'MENUNGGU' || order.status === 'DITUGASKAN') {
+        throw AppError.badRequest('Layanan belum dimulai — konfirmasi maid masuk terlebih dahulu.')
+      }
+      if (order.status !== 'DILAYANI') {
+        throw AppError.badRequest(
+          order.status === 'SELESAI' || order.status === 'DIBAYAR'
+            ? 'Layanan pesanan ini sudah selesai.'
+            : 'Pesanan tidak sedang dilayani.'
+        )
+      }
+      const table = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)) : null
+      const endedAt = localTimestamp()
+      state.db.withTransaction(() => {
+        db.run(
+          `UPDATE revenue_orders SET status = 'SELESAI', service_ended_at = ?,
+           updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+          [endedAt, order.id, companyId]
+        )
+        addEvent(
+          order.id,
+          'LAYANAN_SELESAI',
+          ctx,
+          table
+            ? `Layanan selesai — ${table.name} otomatis ter-uncheck dan tersedia kembali`
+            : 'Layanan selesai'
+        )
+        audit(ctx, 'REVENUE_ORDER', order.id, 'SERVICE_COMPLETED', {
+          orderNo: order.order_no,
+          table: table?.name ?? null
+        })
+      })
+      return Response.json({ ok: true, status: 'SELESAI', service_ended_at: endedAt, table_released: Boolean(table) })
+    }],
+
+    ['POST', '/api/revenue/orders/:id/pay', async (ctx) => {
+      assertRole(ctx, ['ADMIN', 'KASIR'], 'Pembayaran pesanan dilakukan oleh kasir.')
+      const order = orderOf(intParam(ctx, 'id'))
+      if (order.status === 'DIBAYAR') throw AppError.badRequest('Pesanan ini sudah dibayar.')
+      if (order.status === 'DIBATALKAN') throw AppError.badRequest('Pesanan yang dibatalkan tidak dapat dibayar.')
+      if (Number(order.private_service) === 1 && order.status !== 'SELESAI') {
+        throw AppError.badRequest('Layanan maid privat harus selesai sebelum pesanan dibayar.')
+      }
+      if (Number(order.private_service) !== 1 && order.status !== 'MENUNGGU') {
+        throw AppError.badRequest('Pesanan belum dapat dibayar.')
+      }
+
+      const body = await readJson(ctx.req)
+      const paymentMethod = strField(body, 'payment_method') || String(order.payment_method)
+      if (!PAYMENT_METHODS.includes(paymentMethod as any)) throw AppError.badRequest('Metode pembayaran tidak dikenal.')
+      const paymentDate = strField(body, 'payment_date') || String(order.order_date)
+      if (!isValidDate(paymentDate)) throw AppError.badRequest('Tanggal pembayaran tidak valid.')
+
+      const subtotal = roundMoney(Number(order.subtotal_menu))
+      const servicePrice = roundMoney(Number(order.service_price))
+      const total = grandTotal(subtotal, servicePrice)
+      const cashAccount = accountId(cashAccountCodeFor(paymentMethod))
+      const menuAccount = accountId('4100')
+      const serviceAccount = accountId('4110')
+
+      const lines: AmountedLine[] = [
+        {
+          account_id: cashAccount,
+          debit: total,
+          credit: 0,
+          memo: `Penerimaan ${PAYMENT_LABEL[paymentMethod] || paymentMethod} — ${order.order_no}`,
+          line_no: 1,
+          source: 'REVENUE',
+          entry_date: paymentDate,
+          voucher_no: '',
+          description: ''
+        }
+      ]
+      if (subtotal > 0) {
+        lines.push({
+          account_id: menuAccount,
+          debit: 0,
+          credit: subtotal,
+          memo: `Pendapatan menu — ${order.order_no}`,
+          line_no: lines.length + 1,
+          source: 'REVENUE',
+          entry_date: paymentDate,
+          voucher_no: '',
+          description: ''
+        })
+      }
+      if (servicePrice > 0) {
+        lines.push({
+          account_id: serviceAccount,
+          debit: 0,
+          credit: servicePrice,
+          memo: `Layanan ${order.service_name || 'maid privat'} — ${order.order_no}`,
+          line_no: lines.length + 1,
+          source: 'REVENUE',
+          entry_date: paymentDate,
+          voucher_no: '',
+          description: ''
+        })
+      }
+      const balanced = assertBalanced(lines)
+
+      const descriptionParts = [`Penjualan ${order.order_no} — ${order.customer_name}`]
+      if (Number(order.private_service) === 1) {
+        const tableName = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)).name : ''
+        const maidName = order.maid_id ? maidOf(Number(order.maid_id)).name : ''
+        descriptionParts.push(`${order.service_name || 'Maid privat'}${tableName ? ` · ${tableName}` : ''}${maidName ? ` · Maid ${maidName}` : ''}`)
+      }
+      const description = descriptionParts.join(' · ')
+
+      let journalId = 0
+      let invoiceNo = ''
+      state.db.withTransaction(() => {
+        journalId = postJournal(ctx, paymentDate, description, balanced)
+        invoiceNo = nextDocNo('FJ', 'revenue_orders', 'invoice_no', paymentDate)
+        db.run(
+          `UPDATE revenue_orders SET status = 'DIBAYAR', paid_at = ?, payment_method = ?, invoice_no = ?,
+           journal_id = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+          [localTimestamp(), paymentMethod, invoiceNo, journalId, order.id, companyId]
+        )
+        addEvent(order.id, 'DIBAYAR', ctx, `Faktur ${invoiceNo} · ${PAYMENT_LABEL[paymentMethod] || paymentMethod} · jurnal diposting`)
+        audit(ctx, 'REVENUE_ORDER', order.id, 'PAID', { orderNo: order.order_no, invoiceNo, total, journalId })
+      })
+      return Response.json({ ok: true, status: 'DIBAYAR', invoice_no: invoiceNo, journal_id: journalId, total, payment_method: paymentMethod })
     }],
 
     ['POST', '/api/revenue/orders/:id/cancel', (ctx) => {
-      assertRole(ctx, ['ADMIN', 'PENJUALAN'], 'Pembatalan pesanan dilakukan bagian penjualan.')
+      assertRole(ctx, ['ADMIN', 'KASIR'], 'Pembatalan pesanan dilakukan oleh kasir.')
       const order = orderOf(intParam(ctx, 'id'))
-      if (!['DRAFT', 'DITERIMA'].includes(order.status)) {
-        throw AppError.badRequest('Pesanan yang sudah disajikan atau difakturkan tidak dapat dibatalkan.')
+      if (!['MENUNGGU', 'DITUGASKAN'].includes(String(order.status))) {
+        throw AppError.badRequest('Pesanan yang sudah dilayani atau dibayar tidak dapat dibatalkan.')
       }
-      db.run(
-        `UPDATE revenue_orders SET status = 'DIBATALKAN', updated_at = datetime('now','localtime')
-         WHERE id = ? AND company_id = ?`,
-        [order.id, companyId]
-      )
-      audit(ctx, 'REVENUE_ORDER', order.id, 'CANCELLED', { orderNo: order.order_no })
-      return Response.json({ ok: true })
-    }],
-
-    ['GET', '/api/revenue/invoices', () => {
-      const rows = db
-        .query(
-          `SELECT i.*, o.order_no, o.payment_type, c.name AS customer_name, c.customer_type
-           FROM revenue_invoices i
-           JOIN revenue_orders o ON o.id = i.order_id
-           JOIN revenue_customers c ON c.id = i.customer_id
-           WHERE i.company_id = ?
-           ORDER BY i.invoice_date DESC, i.id DESC`
-        )
-        .all(companyId) as AnyRow[]
-      return Response.json({ invoices: rows })
-    }],
-
-    ['GET', '/api/revenue/receipts', () => {
-      const rows = db
-        .query(
-          `SELECT r.*, i.invoice_no, i.amount AS invoice_amount
-           FROM revenue_receipts r JOIN revenue_invoices i ON i.id = r.invoice_id
-           WHERE r.company_id = ?
-           ORDER BY r.receipt_date DESC, r.id DESC`
-        )
-        .all(companyId) as AnyRow[]
-      return Response.json({ receipts: rows })
-    }],
-
-    ['POST', '/api/revenue/receipts', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'KEUANGAN'], 'Penerimaan kas dilakukan bagian keuangan.')
-      const body = await readJson(ctx.req)
-      const invoice = invoiceOf(Number(body.invoice_id))
-      if (invoice.status !== 'OPEN') throw AppError.badRequest('Faktur ini sudah lunas.')
-      if (invoice.payment_type !== 'KREDIT') {
-        throw AppError.badRequest('Faktur penjualan tunai dibayar langsung saat faktur dibuat.')
-      }
-      const method = strField(body, 'method') === 'KAS' ? 'KAS' : 'BANK'
-      const remaining = invoiceRemaining(invoice.amount, invoice.paid)
-      const amount = assertReceiptAmount(numField(body, 'amount'), remaining)
-      const receiptDate = strField(body, 'receipt_date') || invoice.invoice_date
-      if (!isValidDate(receiptDate)) throw AppError.badRequest('Tanggal penerimaan tidak valid.')
-
-      const cashAccount = accountId(cashAccountCodeFor(method))
-      const receivableAccount = accountId('1130')
-      let receiptId = 0
-      let receiptNo = ''
-      let journalId = 0
       state.db.withTransaction(() => {
-        receiptNo = nextDocNo('BKM', 'revenue_receipts', 'receipt_no', receiptDate)
-        const info = db.run(
-          `INSERT INTO revenue_receipts
-            (company_id, receipt_no, receipt_date, invoice_id, amount, method, deposit_status, deposited_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            companyId, receiptNo, receiptDate, invoice.id, amount, method,
-            method === 'BANK' ? 'DEPOSITED' : 'NOT_DEPOSITED',
-            method === 'BANK' ? localTimestamp() : null
-          ]
-        )
-        receiptId = Number(info.lastInsertRowid)
-        const lines: AmountedLine[] = [
-          { account_id: cashAccount, debit: amount, credit: 0, memo: 'Penerimaan kas dari pelanggan' },
-          { account_id: receivableAccount, debit: 0, credit: amount, memo: 'Pelunasan piutang usaha' }
-        ]
-        journalId = postJournal(
-          ctx,
-          receiptDate.slice(0, 7),
-          receiptDate,
-          `Penerimaan kas ${receiptNo} — ${invoice.customer_name} (faktur ${invoice.invoice_no})`,
-          lines
-        )
-        db.run('UPDATE revenue_receipts SET payment_journal_id = ? WHERE id = ?', [journalId, receiptId])
-        const paid = roundMoney(Number(invoice.paid) + amount)
         db.run(
-          `UPDATE revenue_invoices SET paid = ?, status = ?, updated_at = datetime('now','localtime')
+          `UPDATE revenue_orders SET status = 'DIBATALKAN', updated_at = datetime('now','localtime')
            WHERE id = ? AND company_id = ?`,
-          [paid, paid >= Number(invoice.amount) ? 'PAID' : 'OPEN', invoice.id, companyId]
+          [order.id, companyId]
         )
-        audit(ctx, 'REVENUE_RECEIPT', receiptId, 'CREATED', { receiptNo, amount, method, invoiceNo: invoice.invoice_no })
+        addEvent(order.id, 'DIBATALKAN', ctx, 'Pesanan dibatalkan — meja privasi dan maid otomatis dilepas')
+        audit(ctx, 'REVENUE_ORDER', order.id, 'CANCELLED', { orderNo: order.order_no })
       })
-      return Response.json({ ok: true, id: receiptId, receipt_no: receiptNo, journalId }, { status: 201 })
-    }],
-
-    ['POST', '/api/revenue/receipts/:id/deposit', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'KEUANGAN'], 'Setoran bank dilakukan bagian keuangan.')
-      const receipt = receiptOf(intParam(ctx, 'id'))
-      if (receipt.method !== 'KAS') {
-        throw AppError.badRequest('Penerimaan metode transfer/QRIS sudah masuk rekening bank.')
-      }
-      if (receipt.deposit_status === 'DEPOSITED') throw AppError.badRequest('Penerimaan ini sudah disetor ke bank.')
-      const body = await readJson(ctx.req)
-      const amount = roundMoney(Number(receipt.amount))
-      const cashAccount = accountId('1120')
-      const bankAccount = accountId('1110')
-      let journalId = 0
-      state.db.withTransaction(() => {
-        const lines: AmountedLine[] = [
-          { account_id: bankAccount, debit: amount, credit: 0, memo: 'Setoran kas ke rekening bank' },
-          { account_id: cashAccount, debit: 0, credit: amount, memo: 'Kas di tangan disetor' }
-        ]
-        journalId = postJournal(
-          ctx,
-          String(receipt.receipt_date).slice(0, 7),
-          String(receipt.receipt_date),
-          `Setoran bank ${String(receipt.receipt_no)} ke rekening kafe`,
-          lines
-        )
-        db.run(
-          `UPDATE revenue_receipts SET deposit_status = 'DEPOSITED', deposited_at = datetime('now','localtime'),
-           deposit_reference = ? WHERE id = ? AND company_id = ?`,
-          [strField(body, 'reference_no') || '', receipt.id, companyId]
-        )
-        audit(ctx, 'REVENUE_RECEIPT', receipt.id, 'DEPOSITED', { receiptNo: receipt.receipt_no, amount, journalId })
-      })
-      return Response.json({ ok: true, journalId })
-    }],
-
-    ['GET', '/api/revenue/journals', () => {
-      const entries = db
-        .query(
-          `SELECT id, voucher_no, entry_date, description, source, status, posted_at
-           FROM journal_entries WHERE company_id = ? AND source = 'REVENUE'
-           ORDER BY entry_date DESC, id DESC`
-        )
-        .all(companyId) as AnyRow[]
-      const lines = db
-        .query(
-          `SELECT l.journal_entry_id, l.account_id, l.memo, l.debit, l.credit,
-                  a.code AS account_code, a.name AS account_name
-           FROM journal_lines l
-           JOIN journal_entries e ON e.id = l.journal_entry_id
-           JOIN accounts a ON a.id = l.account_id
-           WHERE e.company_id = ? AND e.source = 'REVENUE'
-           ORDER BY l.journal_entry_id, l.line_no`
-        )
-        .all(companyId) as AnyRow[]
-      const byEntry = new Map<number, AnyRow[]>()
-      for (const line of lines) {
-        const bucket = byEntry.get(line.journal_entry_id) ?? []
-        bucket.push(line)
-        byEntry.set(line.journal_entry_id, bucket)
-      }
-      return Response.json({
-        journals: entries.map((entry) => ({ ...entry, lines: byEntry.get(entry.id) ?? [] }))
-      })
-    }],
-
-    ['GET', '/api/revenue/controls', (ctx) => {
-      const period = ctx.query.get('period') || ''
-      if (!PERIOD_RE.test(period)) throw AppError.badRequest('Periode harus berformat YYYY-MM.')
-      const checks = db
-        .query('SELECT * FROM revenue_control_checks WHERE company_id = ? AND period = ? ORDER BY kind')
-        .all(companyId, period) as AnyRow[]
-      const deposited = db
-        .query(
-          `SELECT COALESCE(SUM(amount), 0) AS total FROM revenue_receipts
-           WHERE company_id = ? AND deposit_status = 'DEPOSITED' AND substr(receipt_date, 1, 7) = ?`
-        )
-        .get(companyId, period) as { total: number }
-      const outstanding = db
-        .query(
-          `SELECT COALESCE(SUM(amount - paid), 0) AS total FROM revenue_invoices
-           WHERE company_id = ? AND status = 'OPEN'`
-        )
-        .get(companyId) as { total: number }
-      return Response.json({
-        period,
-        checks,
-        suggested: {
-          depositedTotal: roundMoney(Number(deposited.total)),
-          outstandingTotal: roundMoney(Number(outstanding.total))
-        }
-      })
-    }],
-
-    ['POST', '/api/revenue/controls', async (ctx) => {
-      assertRole(ctx, ['ADMIN', 'AKUNTANSI', 'KEUANGAN'], 'Rekonsiliasi kas dilakukan akuntansi atau keuangan.')
-      const body = await readJson(ctx.req)
-      const period = strField(body, 'period')
-      if (!PERIOD_RE.test(period)) throw AppError.badRequest('Periode harus berformat YYYY-MM.')
-      const kind = strField(body, 'kind').toUpperCase()
-      if (kind !== 'CASH_RECONCILIATION') throw AppError.badRequest('Jenis pengendalian tidak dikenal.')
-      const deposited = db
-        .query(
-          `SELECT COALESCE(SUM(amount), 0) AS total FROM revenue_receipts
-           WHERE company_id = ? AND deposit_status = 'DEPOSITED' AND substr(receipt_date, 1, 7) = ?`
-        )
-        .get(companyId, period) as { total: number }
-      const expected = roundMoney(Number(deposited.total))
-      const actual = roundMoney(numField(body, 'bank_total'))
-      const difference = roundMoney(actual - expected)
-      const status = Math.abs(difference) < 0.01 ? 'OK' : 'MISMATCH'
-      db.run(
-        `INSERT INTO revenue_control_checks
-          (company_id, period, kind, expected_value, actual_value, difference, status,
-           operator_id, operator_role, checked_at, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(company_id, period, kind) DO UPDATE SET
-           expected_value = excluded.expected_value, actual_value = excluded.actual_value,
-           difference = excluded.difference, status = excluded.status,
-           operator_id = excluded.operator_id, operator_role = excluded.operator_role,
-           checked_at = excluded.checked_at, note = excluded.note`,
-        [
-          companyId, period, kind, expected, actual, difference, status,
-          actorOf(ctx).id, actorOf(ctx).role, localTimestamp(), strField(body, 'note') || null
-        ]
-      )
-      audit(ctx, 'REVENUE_CONTROL', null, kind, { period, status, expected, actual, difference })
-      return Response.json({ ok: true, status, expected, actual, difference })
+      return Response.json({ ok: true, status: 'DIBATALKAN' })
     }]
   ]
 }

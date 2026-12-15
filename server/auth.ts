@@ -1,29 +1,27 @@
-// Autentikasi lokal Finova: pengguna database + sesi cookie HttpOnly.
+// Autentikasi lokal Flaekis SIA: pengguna database + sesi cookie HttpOnly.
 //
-// Modul penggajian memisahkan tugas SDM / pencatatan waktu / penggajian /
-// pembayaran / akuntansi (slide 30 BAB V.pptx). Pemisahan itu hanya bermakna
-// bila peran berasal dari identitas yang login, bukan dari body request.
+// Peran dipisah untuk siklus pendapatan: kasir mencatat pesanan, maid
+// mengonfirmasi kehadiran, akuntansi membaca laporan. Peran selalu berasal
+// dari sesi login, bukan dari body request.
 import crypto from 'node:crypto'
 import type { Db } from './db'
 
-export const DEMO_PASSWORD = 'finova2026'
-export const SESSION_COOKIE = 'finova_session'
+export const DEMO_PASSWORD = 'flaekis2026'
+export const SESSION_COOKIE = 'flaekis_session'
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000
 
-/** Daftar akunDemo yang dibuat saat bootstrap. Sandi semua sama (mode lokal). */
+/** Daftar akun demo yang dibuat saat bootstrap. Sandi semua sama (mode lokal). */
 export const DEMO_USERS: Array<{ email: string; name: string; role: string }> = [
-  { email: 'admin@finova.local', name: 'Administrator', role: 'ADMIN' },
-  { email: 'sdm@finova.local', name: 'Bagian SDM', role: 'SDM' },
-  { email: 'penggajian@finova.local', name: 'Bagian Penggajian', role: 'PENGGAJIAN' },
-  { email: 'akuntansi@finova.local', name: 'Bagian Akuntansi', role: 'AKUNTANSI' },
-  { email: 'keuangan@finova.local', name: 'Bagian Keuangan', role: 'KEUANGAN' },
-  { email: 'manajer-sdm@finova.local', name: 'Manajer SDM', role: 'SDM_MANAGER' },
-  // Pemisahan tugas siklus pendapatan & pengeluaran (BAB V.pptx bagian B dan C):
-  // penjualan, gudang, penagihan, penerimaan kas, pengadaan, dan pembayaran
-  // tidak boleh digabung dalam satu orang.
-  { email: 'penjualan@finova.local', name: 'Bagian Penjualan', role: 'PENJUALAN' },
-  { email: 'gudang@finova.local', name: 'Bagian Gudang', role: 'GUDANG' },
-  { email: 'pembelian@finova.local', name: 'Bagian Pembelian', role: 'PEMBELIAN' }
+  { email: 'admin@flaekis.local', name: 'Administrator', role: 'ADMIN' },
+  { email: 'kasir@flaekis.local', name: 'Kasir', role: 'KASIR' },
+  { email: 'maid@flaekis.local', name: 'Maid', role: 'MAID' },
+  { email: 'akuntansi@flaekis.local', name: 'Staf Akuntansi', role: 'AKUNTANSI' },
+  // Pemisahan tugas siklus penggajian (BAB V.pptx bagian E): SDM mengusulkan
+  // perubahan data, penggajian menghitung dan menyetujui, keuangan membayar.
+  { email: 'sdm@flaekis.local', name: 'Bagian SDM', role: 'SDM' },
+  { email: 'penggajian@flaekis.local', name: 'Bagian Penggajian', role: 'PENGGAJIAN' },
+  { email: 'keuangan@flaekis.local', name: 'Bagian Keuangan', role: 'KEUANGAN' },
+  { email: 'manajer-sdm@flaekis.local', name: 'Manajer SDM', role: 'SDM_MANAGER' }
 ]
 
 export interface AuthUser {

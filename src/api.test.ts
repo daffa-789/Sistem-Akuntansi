@@ -29,6 +29,6 @@ describe('API client path normalization', () => {
       throw new TypeError('Failed to fetch')
     }))
 
-    await expect(request('/api/payroll/periods')).rejects.toThrow('Server Finova belum terhubung')
+    await expect(request('/api/payroll/periods')).rejects.toThrow('Server Flaekis SIA belum terhubung')
   })
 })
