@@ -172,6 +172,26 @@ beforeEach(() => {
       return { ok: true, status: 201, json: async () => ({ id: 3 }) }
     }
     if (method === 'POST' && url === '/api/revenue/orders') {
+      const created = {
+        id: 201,
+        order_no: 'ORD-202612-003',
+        order_date: '2026-12-15',
+        order_type: 'DINE_IN',
+        payment_method: 'TUNAI',
+        status: 'DITUGASKAN',
+        status_label: 'Maid ditugaskan',
+        payment_label: 'Tunai',
+        private_service: true,
+        service_name: 'Time with Maid',
+        service_price: 75000,
+        table_name: 'Meja 1',
+        maid_name: 'Sakura',
+        subtotal_menu: 21000,
+        total: 96000,
+        invoice_no: null,
+        paid_at: null,
+        items: [{ id: 1, description: 'Ube Matcha', qty: 1, unit_price: 21000, line_total: 21000 }]
+      }
       return {
         ok: true,
         status: 201,
@@ -181,7 +201,8 @@ beforeEach(() => {
           total: 96000,
           status: 'DITUGASKAN',
           private_service: true,
-          maid_name: 'Sakura'
+          maid_name: 'Sakura',
+          order: created
         })
       }
     }
@@ -272,6 +293,7 @@ describe('RevenueCycleView', () => {
     tablePick.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await flush()
     const submitButton = container.querySelector('.pos-cart > .button') as HTMLButtonElement
+    expect(submitButton.textContent).toContain('Cetak Pesanan')
     expect(submitButton.disabled).toBe(true)
 
     // Pilih maid Sakura -> tombol aktif dan payload menyertakan maid_id.
@@ -293,6 +315,20 @@ describe('RevenueCycleView', () => {
     })
     expect(payload.items).toEqual([{ menu_item_id: 1, qty: 1 }])
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('Sakura'))
+
+    // Setelah disimpan, struk pesanan langsung terbuka untuk dicetak.
+    const orderReceipt = container.querySelector('.receipt-modal') as HTMLElement
+    expect(orderReceipt).toBeTruthy()
+    expect(orderReceipt.textContent).toContain('Pesanan ORD-202612-003')
+    expect(orderReceipt.textContent).toContain('PESANAN')
+    expect(orderReceipt.textContent).toContain('Ube Matcha')
+    expect(orderReceipt.textContent).toContain('Time with Maid')
+    expect(orderReceipt.textContent).toContain('Meja 1')
+    expect(orderReceipt.textContent).toContain('Maid Sakura')
+    await click('Cetak', orderReceipt)
+    expect(printSpy).toHaveBeenCalledOnce()
+    await click('Tutup', orderReceipt)
+    expect(container.querySelector('.receipt-modal')).toBeNull()
   })
 
   it('menampilkan pill status maid yang benar dan aman untuk data tanpa kolom status', async () => {
@@ -314,33 +350,25 @@ describe('RevenueCycleView', () => {
     expect(cards.find((card) => card.text.includes('Yuki'))?.className).toContain('is-done')
   })
 
-  it('menyelesaikan layanan privat langsung lunas dan membuka kwitansi', async () => {
+  it('menyelesaikan layanan privat langsung lunas tanpa membuka kwitansi lagi', async () => {
     ordersState = [dilayaniOrder, servedOrder, paidOrder]
     render({ view: 'pesanan' })
     await flush()
 
     expect(container.textContent).toContain('Maid melapor ke kasir setelah layanan selesai')
 
-    // Selesaikan layanan DILAYANI -> pesanan langsung DIBAYAR dan kwitansi terbuka.
+    // Selesaikan layanan DILAYANI -> pesanan langsung DIBAYAR, tanpa modal cetak lagi.
     await click('Selesaikan Layanan')
-    const receiptModal = container.querySelector('.receipt-modal') as HTMLElement
-    expect(receiptModal).toBeTruthy()
-    expect(receiptModal.textContent).toContain('KWITANSI')
-    expect(receiptModal.textContent).toContain('FJ-202612-002')
-    expect(receiptModal.textContent).toContain('Ube Matcha')
-    expect(receiptModal.textContent).toContain('Time with Maid')
-    expect(receiptModal.textContent).toContain('Meja 1')
-    expect(receiptModal.textContent).toContain('Maid Sakura')
-    expect(receiptModal.textContent).toContain('Tanda terima')
-    expect(document.body.classList.contains('receipt-print')).toBe(true)
-
-    await click('Cetak', receiptModal)
-    expect(printSpy).toHaveBeenCalledOnce()
-    await click('Tutup', receiptModal)
     expect(container.querySelector('.receipt-modal')).toBeNull()
     expect(document.body.classList.contains('receipt-print')).toBe(false)
+    const completedCard = Array.from(container.querySelectorAll('.order-card')).find((card) =>
+      card.textContent?.includes('ORD-202612-004')
+    ) as HTMLElement
+    expect(completedCard).toBeTruthy()
+    expect(completedCard.textContent).toContain('Dibayar')
+    expect(completedCard.textContent).toContain('FJ-202612-002')
 
-    // Kartu pesanan DIBAYAR punya tombol cetak kwitansi.
+    // Kartu pesanan DIBAYAR tetap bisa mencetak ulang kwitansi secara manual.
     const paidCard = Array.from(container.querySelectorAll('.order-card')).find((card) =>
       card.textContent?.includes('ORD-202612-001')
     ) as HTMLElement

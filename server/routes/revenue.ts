@@ -647,7 +647,8 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
           total,
           status: maid ? 'DITUGASKAN' : 'MENUNGGU',
           private_service: privateService,
-          maid_name: maid?.name ?? null
+          maid_name: maid?.name ?? null,
+          order: enrichOrder(orderOf(orderId))
         },
         { status: 201 }
       )

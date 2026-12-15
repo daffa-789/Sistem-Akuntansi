@@ -135,15 +135,15 @@ describe('Db.bootstrap', () => {
       .all() as Array<{ name: string; capacity: number }>
     expect(tableRows.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
     expect(tableRows.map((row) => row.capacity)).toEqual([2, 2, 2, 2])
-    expect(count('revenue_maids')).toBe(4)
+    expect(count('revenue_maids')).toBe(8)
     const maidStatuses = (
       db.connection.query('SELECT status FROM revenue_maids ORDER BY maid_code').all() as Array<{
         status: string
       }>
     ).map((row) => row.status)
-    expect(maidStatuses).toEqual(['SIAP', 'SIAP', 'SIAP', 'SIAP'])
+    expect(maidStatuses).toEqual(['SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP'])
     // Karyawan awal hanya maid, namanya sama dengan daftar maid di modul pendapatan.
-    expect(count('payroll_employees')).toBe(4)
+    expect(count('payroll_employees')).toBe(8)
     const employeeRows = db.connection
       .query('SELECT employee_code, name, department, position, basic_salary, fixed_allowance FROM payroll_employees ORDER BY employee_code')
       .all() as Array<{
@@ -154,8 +154,12 @@ describe('Db.bootstrap', () => {
         basic_salary: number
         fixed_allowance: number
       }>
-    expect(employeeRows.map((row) => row.name)).toEqual(['Sakura', 'Mochi', 'Yuki', 'Hana'])
-    expect(employeeRows.map((row) => row.employee_code)).toEqual(['MAI-001', 'MAI-002', 'MAI-003', 'MAI-004'])
+    expect(employeeRows.map((row) => row.name)).toEqual([
+      'Sakura', 'Mochi', 'Yuki', 'Hana', 'Aoi', 'Rin', 'Mei', 'Kana'
+    ])
+    expect(employeeRows.map((row) => row.employee_code)).toEqual([
+      'MAI-001', 'MAI-002', 'MAI-003', 'MAI-004', 'MAI-005', 'MAI-006', 'MAI-007', 'MAI-008'
+    ])
     expect(employeeRows.every((row) => row.department === 'Maid' && row.position === '')).toBe(true)
     expect(employeeRows.every((row) => row.basic_salary > 0 && row.fixed_allowance > 0)).toBe(true)
     expect(count('revenue_private_services')).toBe(4)
@@ -310,7 +314,7 @@ describe('Db.clean', () => {
       c: number
     }
     expect(accounts.c).toBe(9)
-    expect(employees.c).toBe(5)
+    expect(employees.c).toBe(9)
     expect(periods.c).toBe(24)
     expect(menu.c).toBe(10)
     const maid = db.connection.query("SELECT status FROM revenue_maids WHERE maid_code = 'M001'").get() as {

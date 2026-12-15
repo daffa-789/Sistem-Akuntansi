@@ -113,7 +113,7 @@ describe('data induk kasir', () => {
     expect(table).toHaveLength(4)
     expect(table.every((row) => row.occupied === false)).toBe(true)
     expect(table.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
-    expect(maid).toHaveLength(4)
+    expect(maid).toHaveLength(8)
     expect(maid.every((row) => row.status === 'SIAP')).toBe(true)
     expect(service).toHaveLength(4)
     expect(service.find((row) => row.service_code === 'PS-04')).toMatchObject({
@@ -202,6 +202,15 @@ describe('pesanan reguler', () => {
     expect(created.payload.status).toBe('MENUNGGU')
     const subtotal = Number(menu[0].unit_price) * 2 + Number(menu[1].unit_price)
     expect(created.payload.total).toBe(subtotal)
+    // Respons pembuatan pesanan membawa data lengkap untuk dicetak.
+    expect(created.payload.order).toMatchObject({
+      order_no: created.payload.order_no,
+      order_type: 'DINE_IN',
+      payment_method: 'TUNAI',
+      subtotal_menu: subtotal,
+      total: subtotal
+    })
+    expect(created.payload.order.items).toHaveLength(2)
 
     const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {})
     expect(paid.status).toBe(200)

@@ -55,7 +55,11 @@ export const SEED_MAIDS = [
   ['M001', 'Sakura'],
   ['M002', 'Mochi'],
   ['M003', 'Yuki'],
-  ['M004', 'Hana']
+  ['M004', 'Hana'],
+  ['M005', 'Aoi'],
+  ['M006', 'Rin'],
+  ['M007', 'Mei'],
+  ['M008', 'Kana']
 ] as const
 
 /** Data karyawan awal: hanya maid, namanya sama dengan SEED_MAIDS agar modul pendapatan & penggajian sesuai. */
@@ -63,7 +67,11 @@ export const SEED_EMPLOYEES = [
   ['MAI-001', 'Sakura', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
   ['MAI-002', 'Mochi', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
   ['MAI-003', 'Yuki', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
-  ['MAI-004', 'Hana', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804']
+  ['MAI-004', 'Hana', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
+  ['MAI-005', 'Aoi', 'Maid', '', 'PKWTT', '2025-11-01', 2_400_000, 200_000, 'BRI', '001234567805'],
+  ['MAI-006', 'Rin', 'Maid', '', 'PKWT', '2026-01-10', 2_300_000, 150_000, 'BCA', '001234567806'],
+  ['MAI-007', 'Mei', 'Maid', '', 'PKWTT', '2026-02-01', 2_300_000, 150_000, 'Mandiri', '001234567807'],
+  ['MAI-008', 'Kana', 'Maid', '', 'PKWT', '2026-03-15', 2_200_000, 150_000, 'BRI', '001234567808']
 ] as const
 
 export const SEED_SERVICES = [
@@ -217,30 +225,12 @@ export class Db {
           [name, companyId, code, name]
         )
       }
-      if (count('revenue_maids') === 0) {
-        for (const [code, name] of SEED_MAIDS) {
-          this.db.run(
-            'INSERT INTO revenue_maids (company_id, maid_code, name) VALUES (?, ?, ?)',
-            [companyId, code, name]
-          )
-        }
-      }
-      if (count('payroll_employees') === 0) {
-        for (const [
-          code, name, department, position, employment, joinDate,
-          basicSalary, fixedAllowance, bankName, bankAccount
-        ] of SEED_EMPLOYEES) {
-          this.db.run(
-            `INSERT INTO payroll_employees
-              (company_id, employee_code, name, department, position, employment_type, status,
-               join_date, bank_name, bank_account, basic_salary, fixed_allowance)
-             VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)`,
-            [
-              companyId, code, name, department, position, employment, joinDate,
-              bankName, bankAccount, basicSalary, fixedAllowance
-            ]
-          )
-        }
+      // Maid bawaan ditambahkan per kode agar maid baru ikut masuk ke database lama.
+      for (const [code, name] of SEED_MAIDS) {
+        this.db.run(
+          'INSERT OR IGNORE INTO revenue_maids (company_id, maid_code, name) VALUES (?, ?, ?)',
+          [companyId, code, name]
+        )
       }
       // Rapikan karyawan lama: bagian Pelayanan -> Maid tanpa jabatan, kode PEL-MAI-xxx -> MAI-xxx.
       for (let index = 0; index < SEED_EMPLOYEES.length; index += 1) {
@@ -260,6 +250,22 @@ export class Db {
          WHERE company_id = ? AND department = 'Pelayanan'`,
         [companyId]
       )
+      // Karyawan bawaan ditambahkan per kode; data lama tidak ditimpa.
+      for (const [
+        code, name, department, position, employment, joinDate,
+        basicSalary, fixedAllowance, bankName, bankAccount
+      ] of SEED_EMPLOYEES) {
+        this.db.run(
+          `INSERT OR IGNORE INTO payroll_employees
+            (company_id, employee_code, name, department, position, employment_type, status,
+             join_date, bank_name, bank_account, basic_salary, fixed_allowance)
+           VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)`,
+          [
+            companyId, code, name, department, position, employment, joinDate,
+            bankName, bankAccount, basicSalary, fixedAllowance
+          ]
+        )
+      }
       // Paket layanan bawaan ditambahkan per kode, jadi paket baru (mis. Cheki)
       // ikut masuk ke database lama tanpa menimpa paket yang sudah ada.
       for (const [code, name, description, duration, price] of SEED_SERVICES) {

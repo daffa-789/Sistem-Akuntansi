@@ -264,6 +264,15 @@
           maid_id: privateService ? privateMaidId : null
         }
       })
+      const created = payload.order || {
+        order_no: payload.order_no,
+        order_date: todayISO(),
+        order_type: orderType,
+        payment_method: paymentMethod,
+        private_service: privateService,
+        total: payload.total,
+        items: []
+      }
       notify(
         `Pesanan ${payload.order_no} tersimpan (${money(payload.total)}).${
           privateService
@@ -273,6 +282,7 @@
       )
       resetForm()
       await load(true)
+      receipt = created
     } catch (error) {
       notify(error?.message || 'Gagal menyimpan pesanan.', true)
     } finally {
@@ -314,12 +324,11 @@
   }
 
   async function completeService(order) {
-    const result = await act(
+    await act(
       `/api/revenue/orders/${order.id}/complete-service`,
       {},
       `Layanan ${order.order_no} selesai. Meja privasi otomatis ter-uncheck dan tersedia kembali.`
     )
-    receiptFromResult(order, result, order.payment_method)
   }
 
   function receiptFromResult(order, result, method) {
@@ -541,7 +550,7 @@
           <Icon name="Check" size={14} /> Selesaikan Layanan
         </Button>
         <p class="order-hint">
-          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck, layanan selesai, dan kwitansi langsung terbit.
+          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck, layanan selesai, dan maid kembali siap.
         </p>
       {:else if order.status === 'SELESAI' || (order.status === 'MENUNGGU' && !order.private_service)}
         <div class="inline-field">
@@ -841,8 +850,8 @@
         </div>
 
         <Button disabled={!canSubmit} onclick={submitOrder}>
-          <Icon name="Check" size={15} />
-          {busy ? 'Menyimpan…' : privateService ? 'Simpan & Check Meja Privasi' : 'Simpan Pesanan'}
+          <Icon name="Printer" size={15} />
+          {busy ? 'Memproses…' : 'Cetak Pesanan'}
         </Button>
       </aside>
     </div>
@@ -1091,7 +1100,7 @@
 
 {#if receipt}
   <Modal
-    title={`Kwitansi ${receipt.invoice_no || receipt.order_no}`}
+    title={receipt.invoice_no ? `Kwitansi ${receipt.invoice_no}` : `Pesanan ${receipt.order_no}`}
     className="receipt-modal"
     onClose={() => (receipt = null)}
     maxWidth="480px"
@@ -1107,13 +1116,15 @@
           <small>Flakies Kediri · Kasir &amp; Buku Besar</small>
         </div>
         <div class="receipt-title">
-          <strong>KWITANSI</strong>
-          <span>{receipt.invoice_no || '—'}</span>
+          <strong>{receipt.invoice_no ? 'KWITANSI' : 'PESANAN'}</strong>
+          <span>{receipt.invoice_no || receipt.order_no}</span>
         </div>
       </header>
 
       <dl class="receipt-facts">
-        <div><dt>No. faktur</dt><dd>{receipt.invoice_no || '—'}</dd></div>
+        {#if receipt.invoice_no}
+          <div><dt>No. faktur</dt><dd>{receipt.invoice_no}</dd></div>
+        {/if}
         <div>
           <dt>Tanggal</dt>
           <dd>{dateText(receipt.paid_at || receipt.order_date)}{receipt.paid_at ? ` · ${timeText(receipt.paid_at)}` : ''}</dd>
