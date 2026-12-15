@@ -3,12 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, tick, unmount } from 'svelte'
 import Component, { PAYROLL_VIEWS } from './PayrollCycleView.svelte'
 
-// Vitest mengeksternalisasi `svelte` sehingga kondisi `browser` tidak dipakai dan
-// runtime server yang ter-resolve. Arahkan `svelte` ke entry client untuk test ini
-// (komponen hasil kompilasi juga mengimpor `onMount` dari `svelte`).
-// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
-vi.mock('svelte', async () => import('../../../node_modules/svelte/src/index-client.js'))
-
 const employee = {
   id: 1,
   employee_code: 'PG-001',

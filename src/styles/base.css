@@ -1,0 +1,101 @@
+/* Reset minimal pengganti preflight Tailwind (stack Tailwind dihapus: tidak ada class utility yang dipakai).
+   shortcut: hanya reset elemen yang dipakai aplikasi — tambah di sini bila elemen baru butuh reset. */
+*, *::before, *::after { border: 0 solid; }
+body, h1, h2, h3, p, figure, ul, ol { margin: 0; }
+ul, ol { list-style: none; padding: 0; }
+img, svg, video { display: block; max-width: 100%; }
+button, input, select, textarea { background: transparent; padding: 0; }
+
+/* ==========================================================================
+   Flaekis SIA — tema gelap ala tampilan Instagram saat ini
+   (latar hitam, kartu abu gelap, teks putih, aksen biru #0095f6, dan
+   gradien khas Instagram untuk ring avatar, langkah alur, serta aksen).
+   ========================================================================== */
+:root {
+  --canvas: #000000;
+  --surface: #121212;
+  --surface-2: #1a1a1a;
+  --surface-3: #262626;
+  --ink: #f5f5f5;
+  --ink-2: #d4d4d4;
+  --ink-3: #a8a8a8;
+  --ink-4: #737373;
+  --line: #262626;
+  --line-2: #1f1f1f;
+  --line-strong: #363636;
+
+  --brand-50: #1d1524;
+  --brand-100: #2b1a31;
+  --brand-200: #46234a;
+  --brand-300: #a24bb5;
+  --brand-400: #d24a9a;
+  --brand-500: #e1306c;
+  --brand-600: #d62976;
+  --brand-700: #f9a8d4;
+  --gold: #feda75;
+  --ig-gradient: linear-gradient(45deg, #feda75 0%, #fa7e1e 26%, #d62976 54%, #962fbf 78%, #4f5bd5 100%);
+
+  --debit: #4ade80;
+  --debit-soft: #0f2418;
+  --debit-line: #1f4d33;
+  --credit: #60a5fa;
+  --credit-soft: #101c2e;
+  --credit-line: #1e3a5f;
+  --good: #4ade80;
+  --bad: #f87171;
+  --danger: #f87171;
+  --danger-ink: #fca5a5;
+  --danger-soft: #2a1315;
+  --danger-line: #4c1d24;
+  --warn: #fbbf24;
+  --warn-soft: #2a2110;
+  --warn-line: #4d3a12;
+
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  --sh-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --sh-2: 0 2px 8px rgba(0, 0, 0, .35);
+  --sh-3: 0 12px 30px rgba(0, 0, 0, .45);
+  --sh-4: 0 22px 50px rgba(0, 0, 0, .55);
+  --sh-5: 0 32px 80px rgba(0, 0, 0, .7);
+  --ring: 0 0 0 3px rgba(0, 149, 246, .38);
+
+  --t-fast: 120ms cubic-bezier(.22, .68, .3, 1);
+  --t: 180ms cubic-bezier(.22, .68, .3, 1);
+  --t-slow: 320ms cubic-bezier(.22, .68, .3, 1);
+
+  --sidebar-w: 264px;
+  --action-a: #0095f6;
+  --action-b: #1877f2;
+  --action-ink: #ffffff;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: rgba(225, 48, 108, .45); color: #fff; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3 { font-weight: 700; margin: 0; }
+:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-sm); }
+* { scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { border: 3px solid transparent; background: #3a3a3a; background-clip: content-box; border-radius: var(--r-pill); }
+*::-webkit-scrollbar-thumb:hover { background: #555; background-clip: content-box; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

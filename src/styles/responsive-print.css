@@ -1,0 +1,322 @@
+/* ============================== RESPONSIF ============================== */
+@media (max-width: 1180px) {
+  .cycle-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pos-layout { grid-template-columns: 1fr; }
+  .pos-cart { position: static; }
+  .table-strip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .master-grid { grid-template-columns: 1fr; }
+  .service-grid { grid-template-columns: 1fr; }
+  .ledger-account-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1040px) {
+  .content { padding-left: 24px; padding-right: 24px; }
+}
+@media (max-width: 900px) {
+  .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 18; display: flex; transform: translateX(-100%); transition: transform .22s cubic-bezier(.2, .7, .3, 1); }
+  .sidebar.is-open { transform: translateX(0); }
+  .nav-scrim { display: block; position: fixed; z-index: 17; inset: 0; padding: 0; border: 0; background: rgba(0, 0, 0, .62); }
+  .mobile-bar { position: sticky; top: 0; z-index: 14; display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 16px; border-bottom: 1px solid var(--line); background: #000; }
+  .mobile-menu { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--ink); background: var(--surface-2); font-size: 11px; font-weight: 700; }
+  .mobile-title { color: var(--ink); font-size: 12px; font-weight: 700; }
+  .main { width: 100%; }
+  .content { padding: 22px 16px 48px; }
+  .page-title { font-size: 24px; }
+  .cycle-intro { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .order-grid { grid-template-columns: 1fr; }
+  .detail-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .cycle-metrics { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cycle-metric { min-height: 100px; padding: 12px 12px 11px; }
+  .cycle-metric strong { font-size: 17px; }
+  .table-strip-grid { grid-template-columns: 1fr; }
+  .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .pos-menu, .pos-cart { padding: 14px; }
+  .search-box { width: 100%; min-width: 0; }
+  .cart-line { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .cart-line > b { grid-column: 2 / -1; justify-self: end; }
+  .cycle-form-grid { grid-template-columns: 1fr; }
+  .ledger-account-stats { grid-template-columns: 1fr 1fr; }
+  .ledger-caption { margin-left: 0; width: 100%; padding-bottom: 0; }
+  .toast { right: 12px; left: 12px; bottom: 12px; max-width: none; }
+}
+@media (max-width: 420px) {
+  .menu-grid { grid-template-columns: 1fr; }
+  .cycle-metrics { grid-template-columns: 1fr; }
+  .table-picks { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}
+
+/* ==========================================================================
+   Siklus Penggajian / SDM — aturan yang dipulihkan dari stylesheet sebelumnya
+   dan disesuaikan dengan token tema gelap Flaekis. Slip gaji tetap memakai
+   tampilan "kertas" terang supaya siap dicetak.
+   ========================================================================== */
+.payslip { background: #ffffff; padding: 18px; border-radius: 12px; }
+.cycle-intro .page-title { margin-top: 9px; }
+.cycle-intro .page-copy { margin-bottom: 0; }
+.cycle-two-column { display: grid; grid-template-columns: 1.08fr .92fr; gap: 14px; margin-bottom: 16px; }
+.cycle-card { min-width: 0; padding: 18px 19px; }
+.cycle-card-heading, .cycle-table-heading, .cycle-journal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.cycle-card-heading { margin-bottom: 13px; }
+.cycle-card-heading h2, .cycle-table-heading h2 { margin: 0; color: var(--ink); font-size: 13px; letter-spacing: -.2px; }
+.cycle-card-heading p, .cycle-table-heading p { margin: 4px 0 0; color: var(--ink-3); font-size: 10px; line-height: 1.45; }
+.cycle-card-heading > svg { flex: 0 0 auto; margin-top: 2px; color: var(--brand-600); }
+.cycle-breakdown { display: grid; gap: 15px; padding: 8px 0 14px; }
+.cycle-breakdown-row { display: grid; grid-template-columns: minmax(110px, 1.05fr) minmax(60px, 1fr) minmax(90px, auto); align-items: center; gap: 10px; color: var(--ink-3); font-size: 10px; }
+.cycle-breakdown-row strong { color: var(--ink); text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; }
+.cycle-track { height: 9px; border-radius: 99px; overflow: hidden; background: var(--surface-2); }
+.cycle-track i { display: block; height: 100%; border-radius: inherit; background: var(--ig-gradient); }
+.cycle-card-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 11px; border-top: 1px solid var(--line-2); color: var(--ink-3); font-size: 10px; }
+.cycle-card-foot strong { color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cycle-attention-row { display: grid; grid-template-columns: 8px minmax(0,1fr) auto; align-items: start; gap: 9px; padding: 11px 0; border-bottom: 1px solid var(--line-2); }
+.cycle-attention-row:last-of-type { border-bottom: 0; }
+.cycle-dot { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--surface-2); }
+.cycle-dot.is-red { background: var(--surface-3); }
+.cycle-dot.is-amber { background: var(--surface-2); }
+.cycle-attention-row div { display: grid; gap: 3px; min-width: 0; }
+.cycle-attention-row strong { color: var(--ink); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cycle-attention-row small { color: var(--ink-3); font-size: 9px; }
+.cycle-attention-row b { color: var(--ink); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cycle-control-note { display: flex; align-items: flex-start; gap: 7px; margin: 11px 0 0; color: var(--ink); font-size: 9px; line-height: 1.5; }
+.cycle-control-note svg { flex: 0 0 auto; margin-top: 1px; color: var(--ink-2); }
+.cycle-recent, .cycle-table-panel { margin-top: 0; }
+.cycle-table-heading { align-items: center; padding: 16px 19px 13px; }
+.cycle-table-heading .button { flex: 0 0 auto; }
+.cycle-table-wrap { overflow-x: auto; }
+.cycle-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 10.5px; }
+.cycle-table th { padding: 10px 12px; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line); color: var(--ink); background: var(--surface-2); text-align: left; font-size: 8.5px; font-weight: 800; letter-spacing: .55px; text-transform: uppercase; white-space: nowrap; }
+.cycle-table td { padding: 10px 12px; border-bottom: 1px solid var(--line-2); color: var(--ink-2); vertical-align: middle; }
+.cycle-table tbody tr:last-child td { border-bottom: 0; }
+.cycle-table tbody tr:hover { background: var(--surface-2); }
+.cycle-table td > strong, .cycle-table td > small { display: block; }
+.cycle-table td > small { margin-top: 3px; color: var(--ink-3); font-size: 9px; }
+.cycle-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cycle-id { color: var(--ink); font-size: 9.5px; white-space: nowrap; }
+.cycle-party { min-width: 200px; }
+.cycle-party strong { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 10px; }
+.cycle-party small { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cycle-action-cell { width: 95px; text-align: right; white-space: nowrap; }
+.cycle-action-cell .button { min-height: 28px; padding: 0 9px; font-size: 9.5px; }
+.cycle-heading-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.cycle-empty { padding: 25px !important; color: var(--ink-3) !important; text-align: center; }
+.cycle-status { display: inline-flex; align-items: center; min-height: 22px; padding: 2px 8px; border: 1px solid transparent; border-radius: 99px; font-size: 8.5px; font-weight: 800; white-space: nowrap; }
+.cycle-status-paid, .cycle-status-complete { color: var(--ink); border-color: var(--line); background: var(--surface-2); }
+.cycle-status-partial, .cycle-status-planned { color: var(--ink); border-color: var(--line); background: var(--surface-2); }
+.cycle-status-open, .cycle-status-progress { color: var(--ink); border-color: var(--line); background: var(--surface-2); }
+.cycle-status-overdue { color: var(--ink); border-color: var(--line); background: var(--surface-2); }
+.cycle-search { display: flex; align-items: center; gap: 7px; min-width: 245px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--ink-3); background: var(--surface-2); }
+.cycle-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 10px; }
+.cycle-aging { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 11px; margin-bottom: 15px; }
+.cycle-aging article { display: grid; gap: 5px; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 13px; background: var(--surface-2); box-shadow: var(--sh-1); }
+.cycle-aging article.is-red { border-left-color: var(--line-strong); }
+.cycle-aging article.is-amber { border-left-color: var(--line); }
+.cycle-aging article.is-blue { border-left-color: var(--line-strong); }
+.cycle-aging article span { color: var(--ink-3); font-size: 8.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
+.cycle-aging article strong { color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
+.cycle-aging article small { color: var(--ink-3); font-size: 9px; }
+.cycle-footnote { display: flex; align-items: flex-start; gap: 7px; margin: 14px 2px 0; color: var(--ink-3); font-size: 9px; line-height: 1.5; }
+.cycle-footnote svg { flex: 0 0 auto; margin-top: 1px; color: var(--brand-600); }
+.cycle-form-intro { margin: 0 0 14px; color: var(--ink-3); font-size: 10.5px; line-height: 1.5; }
+.cycle-field .input { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); font-size: 10.5px; }
+.cycle-form-hint { margin: 11px 0 0; color: var(--ink-3); font-size: 9px; line-height: 1.5; }
+.cycle-form-total { display: flex; justify-content: space-between; align-items: center; margin-top: 13px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.cycle-form-total > span { display: grid; color: var(--ink-2); font-size: 10px; font-weight: 700; }
+.cycle-form-total small { margin-top: 2px; color: var(--ink-3); font-size: 9px; font-weight: 400; }
+.cycle-form-total strong { color: var(--brand-700); font-size: 16px; font-variant-numeric: tabular-nums; }
+.cycle-simulation-tag { display: inline-flex; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink); background: var(--surface-2); font-size: 8px; font-weight: 800; letter-spacing: .6px; white-space: nowrap; }
+/* ============================== SLIP GAJI ============================== */ .payslip { display: grid; gap: 14px; color: #1f2a24; }
+.payslip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 11px; border-bottom: 2px solid #123b2a; }
+.payslip-company { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.3px; }
+.payslip-company-meta { margin: 3px 0 0; color: #6b7a70; font-size: 9.5px; line-height: 1.5; }
+.payslip-title { flex: 0 0 auto; text-align: right; }
+.payslip-title strong { display: block; font-size: 13px; letter-spacing: 1.4px; }
+.payslip-title span { color: #6b7a70; font-size: 10.5px; }
+.payslip-facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 22px; margin: 0; }
+.payslip-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed #e2e8df; }
+.payslip-facts dt { color: #6b7a70; font-size: 9.5px; }
+.payslip-facts dd { margin: 0; font-size: 10px; font-weight: 600; text-align: right; }
+.payslip-money { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px; }
+.payslip-money h3, .payslip-employer h3 { margin: 0 0 5px; color: #123b2a; font-size: 9px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; }
+.payslip-row { display: flex; justify-content: space-between; gap: 10px; padding: 3.5px 0; font-size: 10px; }
+.payslip-row small { display: block; color: #7b8a80; font-size: 8px; }
+.payslip-row strong { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.payslip-sub { display: flex; justify-content: space-between; margin-top: 5px; padding-top: 6px; border-top: 1px solid #cfdacb; font-size: 10px; font-weight: 700; }
+.payslip-net { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 11px 14px; border-radius: 10px; color: #f2fbf5; background: #123b2a; }
+.payslip-net span { display: block; font-size: 9px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; }
+.payslip-net small { display: block; margin-top: 3px; color: #b9d8c6; font-size: 8.5px; font-style: italic; }
+.payslip-net strong { flex: 0 0 auto; font-size: 18px; font-variant-numeric: tabular-nums; }
+.payslip-employer { padding: 9px 11px; border: 1px solid #e2e8df; border-radius: 9px; background: #f8faf6; }
+.payslip-employer h3 small { color: #7b8a80; font-size: 8px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.payslip-employer-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 3px 14px; color: #55645a; font-size: 9px; }
+.payslip-employer-grid span { display: flex; justify-content: space-between; gap: 8px; }
+.payslip-employer-grid strong { color: #1f2a24; font-variant-numeric: tabular-nums; }
+.payslip-foot { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px; }
+.payslip-sign { display: grid; gap: 24px; color: #6b7a70; font-size: 9px; text-align: center; }
+.payslip-sign strong { padding-top: 4px; border-top: 1px solid #cfdacb; color: #1f2a24; }
+.payslip-note { grid-column: 1 / -1; margin: 0; color: #7b8a80; font-size: 8px; text-align: center; }
+.cycle-journal { padding: 19px; }
+.cycle-journal .cycle-card-heading { align-items: center; }
+.cycle-journal-note { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); background: var(--surface-2); font-size: 9.5px; }
+.cycle-journal-note > svg { flex: 0 0 auto; color: var(--brand-700); }
+.cycle-balanced { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--ink); font-size: 8px; font-weight: 800; white-space: nowrap; }
+.cycle-journal-list { display: grid; gap: 8px; max-height: 600px; overflow: auto; }
+.cycle-journal-entry { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.cycle-journal-head { align-items: center; padding: 9px 11px; background: var(--surface-2); }
+.cycle-journal-head > div { display: grid; gap: 2px; min-width: 0; }
+.cycle-journal-head > div strong { color: var(--ink); font-size: 9.5px; }
+.cycle-journal-head > div small { color: var(--ink-3); font-size: 8.5px; }
+.cycle-journal-head i { padding: 0 3px; color: var(--ink-3); font-style: normal; }
+.cycle-journal-head > b { flex: 0 0 auto; color: var(--ink); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.cycle-journal-lines { padding: 2px 11px; }
+.cycle-journal-lines > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line-2); color: var(--ink-2); font-size: 9px; }
+.cycle-journal-lines > div:last-child { border-bottom: 0; }
+.cycle-journal-lines span { display: inline-flex; align-items: center; gap: 8px; }
+.cycle-journal-label { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.cycle-journal-label small { display: block; margin-top: 2px; color: var(--ink-4); font-size: 8px; line-height: 1.4; }
+.cycle-journal-lines em { min-width: 40px; color: var(--brand-700); font-size: 7px; font-style: normal; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; }
+.cycle-journal-lines strong { color: var(--ink); font-size: 9px; font-variant-numeric: tabular-nums; }
+.cycle-journal-total { display: flex; justify-content: flex-end; gap: 18px; padding: 12px 3px 0; color: var(--ink-3); font-size: 9px; }
+.cycle-journal-total span { display: flex; align-items: center; gap: 6px; }
+.cycle-journal-total b { color: var(--ink); font-size: 10px; }
+.cycle-period-list { display: grid; }
+.cycle-period-list > div { display: grid; grid-template-columns: minmax(130px,1fr) auto auto; align-items: center; gap: 13px; padding: 11px 0; border-bottom: 1px solid var(--line-2); }
+.cycle-period-list > div:last-child { border-bottom: 0; }
+.cycle-period-list span { display: grid; gap: 2px; }
+.cycle-period-list span strong { color: var(--ink); font-size: 10px; }
+.cycle-period-list span small, .cycle-period-net { color: var(--ink-3); font-size: 8.5px; }
+.cycle-period-list b { color: var(--ink); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cycle-check-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.cycle-check-row:last-child { border-bottom: 0; }
+.cycle-check-mark { display: grid; flex: 0 0 auto; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: var(--ink); background: var(--surface-2); font-size: 8px; font-weight: 800; }
+.cycle-check-row > span:last-child { display: grid; gap: 3px; }
+.cycle-check-row strong { color: var(--ink); font-size: 9.5px; }
+.cycle-check-row small { color: var(--ink-3); font-size: 8.5px; line-height: 1.4; }
+.cycle-flow { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 20px 0 8px; }
+.cycle-flow > div { display: grid; justify-items: center; gap: 5px; min-width: 0; color: var(--ink-2); font-size: 8px; text-align: center; }
+.cycle-flow b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--brand-700); background: var(--surface-2); font-size: 8px; }
+.cycle-flow > i { flex: 1; height: 1px; border-top: 1px dashed var(--line); }
+.cycle-role-tag { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-3); background: var(--surface-2); font-size: 8px; font-weight: 700; white-space: nowrap; }
+.cycle-goal-list { display: grid; gap: 5px; margin: 0 0 12px; padding-left: 16px; color: var(--ink-2); font-size: 9px; line-height: 1.5; }
+.cycle-goal-list li::marker { color: var(--brand-600); }
+.cycle-formula { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; margin-top: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.cycle-formula strong { color: var(--brand-700); font-size: 10px; }
+.cycle-formula small { color: var(--ink-3); font-size: 8.5px; }
+.cycle-control-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 8px; font-weight: 800; white-space: nowrap; }
+.cycle-control-badge.is-ok { color: var(--ink); background: var(--surface-2); }
+.cycle-control-badge.is-mismatch { color: var(--ink); background: var(--surface-2); }
+.cycle-control-badge.is-pending { color: var(--ink); background: var(--surface-2); }
+.cycle-inline-actions { display: flex; justify-content: flex-end; gap: 6px; margin: 8px 0 14px; }
+@media (max-width: 1180px) {
+  .cycle-two-column { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .cycle-intro .page-title { font-size: 24px; }
+  .cycle-actions .button { flex: 1 1 auto; min-height: 35px; padding: 0 8px; font-size: 10px; }
+  .cycle-card { padding: 14px 12px; }
+  .cycle-breakdown-row { grid-template-columns: 100px minmax(35px,1fr) 82px; gap: 7px; font-size: 8.5px; }
+  .cycle-breakdown-row strong { font-size: 8.5px; }
+  .cycle-table-heading { align-items: flex-start; flex-direction: column; padding: 13px 12px; }
+  .cycle-search { width: 100%; min-width: 0; }
+  .cycle-aging { grid-template-columns: 1fr; gap: 7px; }
+  .cycle-aging article { padding: 11px 13px; }
+  .cycle-journal { padding: 13px; }
+  .cycle-journal-note { align-items: flex-start; flex-wrap: wrap; font-size: 8.5px; }
+  .cycle-balanced { margin-left: 24px; }
+  .cycle-journal-total { justify-content: space-between; gap: 6px; }
+  .cycle-flow > div { font-size: 7px; }
+  .cycle-period-list > div { grid-template-columns: 1fr auto; }
+  .cycle-period-net { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 420px) {
+  .cycle-journal-head { align-items: flex-start; flex-direction: column; gap: 5px; }
+}
+
+/* ============================== UNGGAH FOTO MENU ============================== */
+.menu-photo-upload { display: flex; align-items: flex-start; gap: 12px; }
+.menu-photo-preview { width: 96px; height: 96px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); object-fit: cover; }
+.menu-photo-empty { display: grid; place-items: center; color: var(--ink-4); }
+.menu-photo-controls { display: grid; gap: 6px; min-width: 0; }
+.menu-photo-input { max-width: 100%; color: var(--ink-2); font-size: 11px; }
+.menu-photo-controls small { color: var(--ink-3); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* ============================== KWITANSI ============================== */
+.receipt-paper { display: grid; gap: 14px; padding: 18px; border-radius: 12px; background: #ffffff; color: #111827; font-size: 12px; }
+.receipt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; border-bottom: 2px solid #111827; }
+.receipt-head strong { display: block; font-size: 17px; letter-spacing: -.3px; }
+.receipt-head small { display: block; margin-top: 2px; color: #4b5563; font-size: 10px; }
+.receipt-title { flex: 0 0 auto; text-align: right; }
+.receipt-title strong { font-size: 13px; letter-spacing: 1.4px; }
+.receipt-title span { color: #4b5563; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.receipt-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; margin: 0; }
+.receipt-facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #d1d5db; }
+.receipt-facts > div.receipt-fact-wide { grid-column: 1 / -1; }
+.receipt-facts dt { color: #6b7280; font-size: 10px; }
+.receipt-facts dd { margin: 0; font-size: 10.5px; font-weight: 600; text-align: right; }
+.receipt-items { width: 100%; border-collapse: collapse; font-size: 11px; }
+.receipt-items th { padding: 6px 0; border-bottom: 1px solid #9ca3af; color: #4b5563; font-size: 9px; font-weight: 800; letter-spacing: .4px; text-align: left; text-transform: uppercase; }
+.receipt-items td { padding: 6px 0; border-bottom: 1px dashed #e5e7eb; vertical-align: top; }
+.receipt-items .num { padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.receipt-items small { display: block; margin-top: 2px; color: #6b7280; font-size: 9.5px; }
+.receipt-service strong { display: block; color: #111827; font-size: 11px; }
+.receipt-totals { display: grid; gap: 4px; padding-top: 4px; }
+.receipt-totals > div { display: flex; justify-content: space-between; gap: 12px; color: #374151; font-size: 11px; }
+.receipt-totals b { color: #111827; font-variant-numeric: tabular-nums; }
+.receipt-grand { align-items: baseline; margin-top: 3px; padding-top: 7px; border-top: 2px solid #111827; }
+.receipt-grand span { color: #111827; font-weight: 800; }
+.receipt-grand strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.receipt-tax { margin: 2px 0 0; color: #4b5563; font-size: 10px; text-align: right; }
+/* ============================== CETAK ============================== */
+@media print {
+  @page { margin: 12mm; }
+  html, body { background: #ffffff !important; color: #000000 !important; }
+
+  /* Sembunyikan kerangka aplikasi & notifikasi; modal tetap ikut dicetak. */
+  .sidebar, .mobile-bar, .nav-scrim, .toast { display: none !important; }
+  body.receipt-print .main,
+  body.payroll-print-slip .main { width: 100% !important; min-height: 0 !important; }
+  body.receipt-print .content,
+  body.payroll-print-slip .content { max-width: none !important; padding: 0 !important; }
+
+  /* Kwitansi: hanya kertas kwitansi yang tercetak, full width, tanpa bayangan. */
+  body.receipt-print .content > :not(.modal-backdrop) { display: none !important; }
+  body.receipt-print .modal-backdrop { position: static !important; display: block !important; padding: 0 !important; background: #ffffff !important; backdrop-filter: none !important; animation: none !important; }
+  body.receipt-print .modal-backdrop:not(:has(.receipt-modal)) { display: none !important; }
+  body.receipt-print .modal { width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; animation: none !important; }
+  body.receipt-print .receipt-modal .modal-head,
+  body.receipt-print .receipt-modal .modal-foot { display: none !important; }
+  body.receipt-print .receipt-modal .modal-body { padding: 0 !important; }
+  body.receipt-print .receipt-paper { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  body.receipt-print .receipt-paper * { box-shadow: none !important; }
+
+  /* Slip gaji: memakai kelas body payroll-print-slip yang sudah dipasang PayrollCycleView. */
+  body.payroll-print-slip .content > :not(.modal-backdrop) { display: none !important; }
+  body.payroll-print-slip .modal-backdrop { position: static !important; display: block !important; padding: 0 !important; background: #ffffff !important; backdrop-filter: none !important; animation: none !important; }
+  body.payroll-print-slip .modal-backdrop:not(:has(.payslip-modal)) { display: none !important; }
+  body.payroll-print-slip .modal { width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; animation: none !important; }
+  body.payroll-print-slip .payslip-modal .modal-head,
+  body.payroll-print-slip .payslip-modal .modal-foot { display: none !important; }
+  body.payroll-print-slip .payslip-modal .modal-body { padding: 0 !important; }
+  body.payroll-print-slip .payslip-modal .payslip { box-shadow: none !important; }
+  body.payroll-print-slip .payslip-modal .cycle-form-hint,
+  body.payroll-print-slip .payslip-modal .cycle-journal { display: none !important; }
+}
+
+/* Warna semantik tema gelap untuk status, titik perhatian, dan lencana kontrol. */
+.cycle-dot { background: var(--good); }
+.cycle-dot.is-red { background: var(--bad); }
+.cycle-dot.is-amber { background: var(--warn); }
+.cycle-status-paid, .cycle-status-complete { color: var(--good); border-color: var(--debit-line); background: var(--debit-soft); }
+.cycle-status-partial, .cycle-status-planned { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
+.cycle-status-open, .cycle-status-progress { color: var(--credit); border-color: var(--credit-line); background: var(--credit-soft); }
+.cycle-status-overdue { color: var(--bad); border-color: var(--danger-line); background: var(--danger-soft); }
+.cycle-control-badge.is-ok { color: var(--good); background: var(--debit-soft); }
+.cycle-control-badge.is-mismatch { color: var(--bad); background: var(--danger-soft); }
+.cycle-control-badge.is-pending { color: var(--warn); background: var(--warn-soft); }
+.cycle-check-mark { color: var(--good); background: var(--debit-soft); }
+.cycle-aging article { border-left: 3px solid var(--brand-500); }
+.cycle-aging article.is-red { border-left-color: var(--bad); }
+.cycle-aging article.is-amber { border-left-color: var(--warn); }
+.cycle-aging article.is-blue { border-left-color: var(--credit); }

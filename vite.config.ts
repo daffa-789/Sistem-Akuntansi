@@ -16,9 +16,11 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [svelte()],
     resolve: {
+      // Test Vitest (jsdom) butuh runtime client Svelte, bukan server.
+      conditions: ['browser'],
       alias: {
-        '@': path.resolve(__dirname, './src'),
-        '@shared': path.resolve(__dirname, './shared')
+        '@': path.resolve(import.meta.dirname, './src'),
+        '@shared': path.resolve(import.meta.dirname, './shared')
       }
     },
     server: {
@@ -32,8 +34,7 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: 'internal/web/dist',
-      emptyOutDir: true,
-      chunkSizeWarningLimit: 1200
+      emptyOutDir: true
     },
     test: { environment: 'node', globals: true, include: ['src/**/*.test.{ts,tsx,js}'] }
   } as any

@@ -1,192 +1,111 @@
-# Finova — Sistem Akuntansi Maid Caffe (Penggajian, Pendapatan & Pengeluaran)
+# Flaekis SIA — Sistem Akuntansi Maid Caffe (Flakies Kediri)
 
-Finova adalah aplikasi **sistem akuntansi** untuk bisnis demonstrasi kafe maid **Maid Caffe Finova**, berjalan di peramban dengan backend **Bun** (`bun:sqlite` dan HTTP bawaan) serta frontend **Svelte 5 + Vite** dalam JavaScript/Svelte. Server tetap menggunakan TypeScript untuk validasi domain dan kontrak API. Isi modul mengikuti BAB V *Siklus Utama dalam Sistem Informasi Akuntansi*: siklus penggajian/SDM (bagian E), siklus pendapatan (bagian B), dan siklus pengeluaran (bagian C).
+Aplikasi web lokal: kasir maid cafe, penggajian karyawan, dan buku besar/laporan.
+Backend **Bun** (`bun:sqlite`, HTTP bawaan) + frontend **Svelte 5 + Vite**.
+Dokumentasi desain (palette, tombol, layout) dan alur lengkap semua modul ada di
+**[`DOKUMENTASI_SISTEM.md`](./DOKUMENTASI_SISTEM.md)** — baca itu dulu sebelum mengutak-atik UI.
 
-## Cakupan
+## Cakupan (BAB V)
 
-Tiga workspace sesuai siklus BAB V.pptx:
+| Siklus | Status |
+|---|---|
+| B. Pendapatan | ✅ Kasir: menu, meja privasi, maid, pesanan, pembayaran |
+| C. Pengeluaran | ❌ Tidak diimplementasikan |
+| D. Produksi | ❌ Tidak diimplementasikan (di luar cakupan kafe jasa) |
+| E. Penggajian / SDM | ✅ Karyawan, perubahan data, kehadiran, hitung gaji, jurnal, pengendalian |
+| F. Buku Besar & Pelaporan | ✅ Jurnal umum, buku besar, neraca saldo |
 
-1. **Penggajian / SDM** — data karyawan, kehadiran, hitung gaji, pembayaran, dokumen, jurnal, dan pengendalian internal.
-2. **Siklus Pendapatan** — pesanan penjualan menu kafe maid, penyajian, faktur (tunai/kredit dengan piutang), penerimaan kas, setoran bank, jurnal, dan pengendalian.
-3. **Siklus Pengeluaran** — permintaan pembelian, persetujuan manajer, PO kepada pemasok (bahan kopi, kostum maid, utilitas), penerimaan barang, faktur pemasok dengan pencocokan tiga arah, pembayaran, jurnal, dan pengendalian.
+## Fitur
 
-Modul produksi, laporan akuntansi umum, jurnal umum bebas, template, impor, ekspor, dan musik tetap tidak tersedia. Modul baru mulai **kosong** (tanpa data demo) — menu, pelanggan, dan pemasok diketik lewat UI.
+**Pendapatan (kasir).** Master menu (+foto), meja privasi, maid, dan layanan privat.
+Pesanan mengalir `MENUNGGU → DITUGASKAN → DILAYANI → SELESAI → DIBAYAR`
+(`DIBATALKAN` hanya dari `MENUNGGU`/`DITUGASKAN`). Pembayaran oleh kasir/admin
+menerbitkan nomor faktur dan memposting jurnal pendapatan; pesanan layanan privat
+wajib selesai dulu sebelum bisa dibayar. Pemisahan tugas: kasir membuat pesanan
+dan membayar, maid mengonfirmasi kehadiran dan menyelesaikan layanan.
 
-Infrastruktur akuntansi bersama: data perusahaan, 14 akun (gaji, kas/bank, piutang, utang usaha, pendapatan, beban), periode akuntansi, jurnal debit–kredit seimbang, dan audit trail.
+**Penggajian.** Data induk karyawan; perubahan hanya lewat permintaan yang
+diputuskan manajer SDM (status nonaktif wajib tanggal keluar). Periode gaji
+`DRAFT → APPROVED → PAID`: input kehadiran/lembur, hitung gaji (prorata, lembur
+1,5×/2×, THR prorata, BPJS, PPh 21 TER/Pasal 17 + YTD), hasil basi ditandai,
+perhitungan ulang membuat versi baru. Sebelum bayar: verifikasi penerima dan
+rekonsiliasi gaji–akuntansi–bank. Approve memposting jurnal akrual, bayar
+memposting jurnal pembayaran. Dokumen per periode dapat diunggah (terkunci
+setelah `PAID`) dan daftar gaji dapat diexport ke Excel.
 
-## Fitur penggajian
-
-- Data induk karyawan, termasuk status kerja, tanggal masuk/keluar, ekspatriat, PTKP, dan rekening penerima.
-- Perubahan data karyawan melalui permintaan dan persetujuan berbasis peran; nonaktifasi memerlukan tanggal keluar yang sudah diterapkan.
-- Periode gaji dengan status `DRAFT → APPROVED → PAID`.
-- Input kehadiran dan lembur harian, prorata masa kerja, serta penanda hasil hitung basi.
-- Gaji pokok, tunjangan, potongan absensi, lembur 1,5x/2x, THR prorata, BPJS, dan PPh 21 TER/Pasal 17 dengan nilai YTD.
-- Perhitungan ulang yang menyimpan versi hasil baru tanpa menghapus riwayat.
-- Delapan dokumen penggajian per periode.
-- Jurnal akrual dan pembayaran gaji yang seimbang.
-- Verifikasi daftar penerima dan rekonsiliasi gaji–akuntansi–bank sebelum pembayaran.
-- Slip gaji dan tampilan jurnal dalam workspace penggajian.
-- Audit trail aktivitas payroll.
-
-## Fitur siklus pendapatan
-
-- Data menu kafe maid (minuman, makanan, dessert, paket event, merchandise) dan pelanggan (tunai, member, korporat dengan limit kredit).
-- Pesanan penjualan `SO-…` dengan status `DRAFT → DITERIMA → DISAJIKAN → DIFAKTURKAN` (atau `DIBATALKAN`), sesuai empat aktivitas BAB V bagian B.
-- Pemisahan tugas lewat akun login: penjualan (konfirmasi), gudang (penyajian), akuntansi (faktur), keuangan (kas).
-- Persetujuan penjualan kredit oleh manajer dengan pengecekan limit kredit terhadap piutang berjalan.
-- Faktur penjualan `FJ-…`: tunai langsung membentuk bukti penerimaan kas dan jurnal kas; kredit membentuk piutang (jurnal debit Piutang Usaha 1130 / kredit Pendapatan 4100).
-- Bukti penerimaan kas `BKM-…` untuk pelunasan piutang dan setoran bank dari Kas di Tangan 1120 ke Kas di Bank 1110.
-- Rekonsiliasi penerimaan kas dengan rekening bank per bulan.
-- Audit trail seluruh aktivitas pendapatan.
-
-## Fitur siklus pengeluaran
-
-- Data pemasok per kategori (bahan baku, kostum, utilitas, jasa) dengan penanda pemasok terpercaya.
-- Surat permintaan pembelian `PR-…` dari bagian dapur/kafe/kostum/umum; persetujuan wajib oleh manajer.
-- Pesanan pembelian `PO-…` oleh bagian pembelian; peringatan bila pemasok belum terpercaya.
-- Laporan penerimaan barang `LPB-…` oleh gudang (jumlah, kondisi, pemeriksa).
-- Faktur pemasok dicatat akuntansi dengan **pencocokan tiga arah** PO = penerimaan = faktur; selisih ditolak sistem.
-- Jurnal utang: debit beban sesuai kategori pemasok (5100/5300/5400/5500), kredit Utang Usaha 2120.
-- Pembayaran `BKK-…` hanya oleh keuangan pada faktur MATCHED, dengan bukti transfer.
-- Rekonsiliasi catatan utang dengan laporan pemasok per bulan.
-- Audit trail seluruh aktivitas pengeluaran.
+**Buku besar.** 9 akun seed (kas, pendapatan menu/maid, utang gaji/BPJS/PPh 21/
+potongan, beban gaji), periode akuntansi, dan jurnal debit–kredit seimbang dari
+semua siklus. Laporan: jurnal umum, buku besar per akun, neraca saldo.
+Seluruh aktivitas tercatat di audit trail.
 
 ## Arsitektur
 
 ```
 Peramban ──HTTP──> server Bun (server/app.ts)
-                      ├── API payroll, pendapatan, pengeluaran, dan data pendukung
-                      ├── bun:sqlite (database/finova.sqlite)
-                      └── aset SPA (internal/web/dist)
+                       ├── API auth, revenue, payroll, reports, company/accounts/periods
+                       ├── bun:sqlite (database/flaekis.sqlite)
+                       └── aset SPA (internal/web/dist)
 ```
 
-`server/app.ts` mendefinisikan rute yang dipakai mode pengembangan maupun produksi. Server menyajikan hasil `vite build` dan memakai fallback `index.html` untuk navigasi SPA. Secara bawaan server hanya bind ke `127.0.0.1` dengan port acak.
-
-## Prasyarat
-
-- **Bun** 1.4 atau lebih baru.
-- **Node.js** 20 atau lebih baru untuk skrip bantu `.mjs`.
+Server hanya bind `127.0.0.1`; port dari `.env` (`PORT`, kosong = bebas).
 
 ## Menjalankan
 
+Prasyarat: **Bun** 1.4+. Selesai — tidak perlu Node, XAMPP, atau database terpisah.
+
 ```bash
 bun install
-bun run dev
+bun run dev     # backend (bun --watch) + Vite HMR; buka alamat yang dicetak terminal
+bun run build   # build frontend ke internal/web/dist
+bun start       # produksi: server + buka peramban (tambah -no-browser untuk tanpa buka)
 ```
 
-Buka alamat `http://localhost:<port>` yang dicetak terminal.
-
-Mode produksi web:
+## Testing & skrip
 
 ```bash
+bun run test         # 91 test server + 18 test UI
+bun run typecheck    # tsc --noEmit
 bun run build
-bun start
-bun run start -- -no-browser
 ```
-
-`bun run build` hanya membangun frontend ke `internal/web/dist` — tidak ada kompilasi biner `.exe`. `bun start` menjalankan `server/index.ts` langsung dengan Bun lalu membuka alamatnya di peramban.
-
-## Testing
-
-```bash
-bun run test         # 113 test server + 27 test UI
-bun run test:server  # hanya server
-bun run test:ui      # hanya UI
-bun run typecheck    # TypeScript server dan definisi frontend
-bun run build        # build produksi
-```
-
-Test memakai database sementara dan tidak menyentuh `database/finova.sqlite`.
-
-## Konfigurasi
-
-Variabel lingkungan atau `.env`:
-
-| Variabel | Keterangan |
-| --- | --- |
-| `PORT` | Kosongkan agar server memilih port bebas. |
-| `VITE_PORT` | Port Vite saat pengembangan; kosong = otomatis. |
-| `CLIENT_ORIGIN` | Diperlukan hanya untuk API lintas asal. |
-| `DATABASE_FILE` | Lokasi SQLite; bawaan `database/finova.sqlite`. |
-| `OPERATOR_NAME` | Nama operator untuk audit trail. |
-| `COMPANY_NAME` | Nama perusahaan. |
-| `STATIC_DIR` | Folder aset frontend; kosong = `internal/web/dist`. |
-
-## Skrip utama
 
 | Skrip | Fungsi |
-| --- | --- |
-| `bun run dev` | Server Bun dan Vite untuk pengembangan. |
-| `bun run build:client` | Build frontend ke `internal/web/dist`. |
-| `bun run build` | Build frontend produksi ke `internal/web/dist`. |
-| `bun start` | Jalankan aplikasi web. |
-| `bun run db:init` | Inisialisasi database lokal. |
-| `bun run db:clean` | Hapus transaksi payroll, pendapatan, pengeluaran, jurnal tertaut, dan audit; pertahankan karyawan, pelanggan, menu, pemasok, perusahaan, akun, serta periode akuntansi. |
-| `bun run clean` | Bersihkan hasil build dan cache. |
+|---|---|
+| `dev` / `dev:frontend` / `dev:server` | Pengembangan penuh / Vite saja / backend saja (`bun --watch`) |
+| `build` | Build frontend produksi |
+| `start` | Jalankan aplikasi web |
+| `db:init` / `db:clean` | Inisialisasi DB / hapus data transaksi payroll & revenue (master data dipertahankan) |
 
-## REST API
+## Konfigurasi (`.env`, dimuat otomatis oleh Bun)
 
-### Data pendukung
+| Variabel | Keterangan |
+|---|---|
+| `PORT`, `VITE_PORT` | Port server/Vite; kosong = dipilih OS |
+| `DATABASE_FILE` | Lokasi SQLite; bawaan `database/flaekis.sqlite` |
+| `COMPANY_NAME`, `OPERATOR_NAME` | Nama perusahaan & operator audit |
+| `CLIENT_ORIGIN`, `STATIC_DIR`, `MENU_PHOTO_DIR` | CORS lintas asal; folder aset build; folder foto menu |
 
-- `GET /api/health` — health check.
-- `GET/PUT /api/company` — data perusahaan.
-- `GET /api/accounts` — 14 akun: penggajian, kas/bank, piutang, utang usaha, pendapatan, dan beban.
-- `GET/POST /api/periods` — periode akuntansi pendukung posting jurnal.
+## REST API ringkas
 
-### Karyawan dan SDM
+- **Umum:** `GET /api/health`, `GET/PUT /api/company`, `GET /api/accounts`, `GET/POST /api/periods`
+- **Auth:** `POST /api/auth/login|logout`, `GET /api/auth/me`
+- **Revenue:** `GET/POST/PUT /api/revenue/menu-items`, `POST /api/revenue/menu-photos`,
+  `GET/POST /api/revenue/privacy-tables`, `GET/POST /api/revenue/maids`, `GET /api/revenue/services`,
+  `GET/POST /api/revenue/orders`, `GET /api/revenue/orders/:id`,
+  `POST /api/revenue/orders/:id/assign-maid|confirm-maid|complete-service|pay|cancel`
+- **Payroll:** `GET/POST /api/payroll/employees` (PUT/DELETE ditolak),
+  `GET/POST /api/payroll/change-requests`, `POST /api/payroll/change-requests/:id/decide`,
+  `GET /api/payroll/parameters`, `GET/POST/DELETE /api/payroll/periods`,
+  `GET .../periods/:id/lines|export`, `PUT .../periods/:id/inputs/:employeeId`,
+  `POST .../periods/:id/run|approve|pay`, `GET/POST/DELETE .../periods/:id/documents`,
+  `GET/POST/DELETE /api/payroll/documents/:id/file`, `GET/POST .../periods/:id/controls`,
+  `GET /api/payroll/journals`
+- **Reports:** `GET /api/reports/general-journal|general-ledger|trial-balance`
 
-- `GET/POST /api/payroll/employees` — data induk karyawan.
-- `PUT/DELETE /api/payroll/employees/:id` — ditolak; perubahan harus melalui change request.
-- `GET/POST /api/payroll/change-requests` — daftar dan pengajuan perubahan.
-- `POST /api/payroll/change-requests/:id/decide` — persetujuan atau penolakan perubahan.
-- `GET /api/payroll/parameters` — parameter perhitungan yang ditampilkan aplikasi.
-
-### Siklus penggajian
-
-- `GET/POST /api/payroll/periods` — daftar dan pembuatan periode gaji.
-- `GET/PUT /api/payroll/periods/:id/inputs/:employeeId` — input kehadiran dan lembur.
-- `GET /api/payroll/periods/:id/lines` — hasil hitung terbaru dan penanda basi per karyawan.
-- `POST /api/payroll/periods/:id/run` — hitung gaji; perhitungan ulang membuat versi baru.
-- `POST /api/payroll/periods/:id/approve` — validasi hasil terbaru lalu posting jurnal akrual.
-- `POST /api/payroll/periods/:id/pay` — posting jurnal pembayaran setelah kedua kontrol OK.
-- `GET /api/payroll/journals` — daftar jurnal payroll untuk workspace.
-- `GET/POST /api/payroll/periods/:id/documents` — delapan dokumen payroll.
-- `DELETE /api/payroll/documents/:id` — hapus dokumen payroll.
-- `GET/POST /api/payroll/periods/:id/controls` — verifikasi penerima dan rekonsiliasi.
-
-### Siklus pendapatan
-
-- `GET/POST/PUT /api/revenue/customers` — data pelanggan dan limit kredit.
-- `GET/POST/PUT /api/revenue/menu-items` — data menu kafe maid.
-- `GET/POST /api/revenue/orders` — pesanan penjualan dengan item menu.
-- `POST /api/revenue/orders/:id/confirm` — konfirmasi pesanan (penjualan).
-- `POST /api/revenue/orders/:id/serve` — catat penyajian (gudang).
-- `POST /api/revenue/orders/:id/approve-credit` — persetujuan penjualan kredit (manajer).
-- `POST /api/revenue/orders/:id/invoice` — buat faktur; tunai langsung terbayar, kredit membentuk piutang.
-- `POST /api/revenue/orders/:id/cancel` — batalkan pesanan sebelum disajikan.
-- `GET /api/revenue/invoices` — faktur dan kartu piutang.
-- `GET/POST /api/revenue/receipts` — bukti penerimaan kas.
-- `POST /api/revenue/receipts/:id/deposit` — setoran bank dari kas di tangan.
-- `GET /api/revenue/journals` — jurnal sumber REVENUE.
-- `GET/POST /api/revenue/controls` — rekonsiliasi penerimaan kas dengan rekening bank.
-
-### Siklus pengeluaran
-
-- `GET/POST/PUT /api/expenditure/suppliers` — data pemasok dan penanda terpercaya.
-- `GET/POST /api/expenditure/requisitions` — surat permintaan pembelian.
-- `POST /api/expenditure/requisitions/:id/decide` — persetujuan permintaan (manajer).
-- `GET/POST /api/expenditure/orders` — pesanan pembelian dari permintaan disetujui.
-- `POST /api/expenditure/orders/:id/send` — terbitkan PO kepada pemasok.
-- `POST /api/expenditure/orders/:id/receipt` — laporan penerimaan barang (gudang).
-- `POST /api/expenditure/orders/:id/cancel` — batalkan PO sebelum barang diterima.
-- `GET /api/expenditure/receipts` — daftar laporan penerimaan barang.
-- `GET/POST /api/expenditure/bills` — catat faktur pemasok dengan pencocokan tiga arah.
-- `GET/POST /api/expenditure/payments` — pembayaran pemasok (keuangan) dengan bukti kas keluar.
-- `GET /api/expenditure/journals` — jurnal sumber EXPENDITURE.
-- `GET/POST /api/expenditure/controls` — rekonsiliasi utang dengan laporan pemasok.
-
-Endpoint non-modul lama, seperti `/api/journals`, `/api/reports`, `/api/imports`, `/api/exports`, dan `/api/music`, mengembalikan 404.
+Endpoint modul yang tidak diimplementasikan (expenditure, production) mengembalikan 404.
 
 ## Catatan
 
-Data disimpan lokal di SQLite; tidak memerlukan XAMPP, phpMyAdmin, atau layanan database terpisah. Setiap peran pemisahan tugas (SDM, penggajian, akuntansi, keuangan, manajer, penjualan, gudang, pembelian) memiliki akun demo sendiri dengan sandi bersama `finova2026`; kewenangan diperiksa dari sesi login. Finova hanya berjalan di peramban — tidak ada paket desktop, installer, atau biner mandiri.
+Delapan akun demo (`admin@`, `kasir@`, `maid@`, `akuntansi@`, `sdm@`, `penggajian@`,
+`keuangan@`, `manajer-sdm@` — semuanya `@flaekis.local`) memakai sandi bersama
+`flaekis2026`. Kewenangan diperiksa dari sesi login di server. Aplikasi hanya
+berjalan lokal di peramban; tidak ada installer atau biner mandiri.

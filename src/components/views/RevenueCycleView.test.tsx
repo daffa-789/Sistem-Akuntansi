@@ -3,11 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, tick, unmount } from 'svelte'
 import RevenueCycleView from './RevenueCycleView.svelte'
 
-// Sama seperti PayrollCycleView.test.tsx: Vitest me-resolve build server Svelte,
-// padahal jsdom membutuhkan runtime client untuk mount().
-// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
-vi.mock('svelte', async () => import('../../../node_modules/svelte/src/index-client.js'))
-
 const menuFixture = [
   { id: 1, item_code: 'UB-04', name: 'Ube Matcha', category: 'MINUMAN', description: 'Ube series — matcha combo.', unit_price: 21000, photo_url: '', is_active: 1 },
   { id: 2, item_code: 'SB-01', name: 'Butterplain Saltbread', category: 'SALTBREAD', description: 'Classic saltbread.', unit_price: 15000, photo_url: '', is_active: 1 }
@@ -160,6 +155,8 @@ beforeEach(() => {
   notify = vi.fn()
   printSpy = vi.fn()
   vi.stubGlobal('print', printSpy)
+  // jsdom 31 + Vitest 5.1 gagal membaca Blob jsdom di URL.createObjectURL bawaan; preview hanya butuh URL apa pun.
+  URL.createObjectURL = () => 'blob:mock-preview'
   container = document.createElement('div')
   document.body.appendChild(container)
   current = null

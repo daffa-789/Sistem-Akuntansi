@@ -21,3 +21,7 @@ database/*.lock
 # yang di-commit.
 internal/web/dist/*
 !internal/web/dist/.gitkeep
+
+# Artefak presentasi & catatan kerja AI (bukan kode aplikasi)
+deck/
+Master_Memory_Workflow.md

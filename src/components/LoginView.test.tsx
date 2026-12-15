@@ -3,10 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, tick, unmount } from 'svelte'
 import LoginView from './LoginView.svelte'
 
-// Vitest memilih build server Svelte (mount tidak tersedia); paksa build client untuk jsdom.
-// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
-vi.mock('svelte', async () => import('../../node_modules/svelte/src/index-client.js'))
-
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()

@@ -4,45 +4,14 @@
   import Modal from '../../lib/ui/Modal.svelte'
   import Icon from '../../lib/Icon.svelte'
   import { money, dateText, todayISO } from '../../lib/format.js'
+  import { CATEGORY_LABEL, ORDER_TYPE_LABEL, MAID_STATUS_META, maidStatus, PAYMENT_LABEL, STATUS_META, EVENT_LABEL, ORDER_FILTERS, timeText } from '../../lib/revenue-meta.js'
+  import OrderCard from './OrderCard.svelte'
+  import OrderDetailModal from './OrderDetailModal.svelte'
+  import ReceiptModal from './ReceiptModal.svelte'
   import { request } from '../../api.js'
 
   let { notify = () => {}, user, view = 'kasir', onViewChange = () => {} } = $props()
 
-  const CATEGORY_LABEL = { SALTBREAD: 'Saltbread', MINUMAN: 'Minuman' }
-  const ORDER_TYPE_LABEL = { DINE_IN: 'Makan di tempat', TAKE_AWAY: 'Bawa pulang' }
-  const PAYMENT_LABEL = { TUNAI: 'Tunai', QRIS: 'QRIS', DEBIT: 'Kartu debit' }
-  const MAID_STATUS_META = {
-    SIAP: { label: 'Siap', tone: 'done' },
-    DITUGASKAN: { label: 'Ditugaskan', tone: 'assigned' },
-    DILAYANI: { label: 'Sedang melayani', tone: 'served' }
-  }
-  // Data lama/API tanpa kolom status dianggap siap agar pilihan maid tetap aman.
-  const maidStatus = (maid) => String(maid?.status || 'SIAP')
-  const STATUS_META = {
-    MENUNGGU: { label: 'Menunggu', tone: 'wait' },
-    DITUGASKAN: { label: 'Maid ditugaskan', tone: 'assigned' },
-    DILAYANI: { label: 'Sedang dilayani', tone: 'served' },
-    SELESAI: { label: 'Layanan selesai', tone: 'done' },
-    DIBAYAR: { label: 'Dibayar', tone: 'paid' },
-    DIBATALKAN: { label: 'Dibatalkan', tone: 'cancel' }
-  }
-  const EVENT_LABEL = {
-    DIBUAT: 'Pesanan dibuat',
-    MAID_DITUGASKAN: 'Maid ditugaskan',
-    MAID_MASUK: 'Maid masuk melayani',
-    LAYANAN_SELESAI: 'Layanan selesai',
-    DIBAYAR: 'Pembayaran & faktur',
-    DIBATALKAN: 'Pesanan dibatalkan'
-  }
-  const ORDER_FILTERS = [
-    ['SEMUA', 'Semua'],
-    ['MENUNGGU', 'Menunggu'],
-    ['DITUGASKAN', 'Maid ditugaskan'],
-    ['DILAYANI', 'Sedang dilayani'],
-    ['SELESAI', 'Layanan selesai'],
-    ['DIBAYAR', 'Dibayar'],
-    ['DIBATALKAN', 'Dibatalkan']
-  ]
 
   let menu = $state([])
   let tables = $state([])
@@ -496,117 +465,20 @@
     }
   }
 
-  function timeText(value) {
-    if (!value) return '—'
-    return String(value).slice(11, 16)
+  function pickMaid(id, event) {
+    maidPicks = { ...maidPicks, [id]: Number(event.currentTarget.value) || null }
   }
+
+  function pickPayment(id, event) {
+    payPicks = { ...payPicks, [id]: event.currentTarget.value }
+  }
+
+  function showReceipt(order) {
+    receipt = order
+  }
+
 </script>
 
-{#snippet orderCard(order)}
-  {@const meta = STATUS_META[order.status] || { label: order.status_label || order.status, tone: 'wait' }}
-  <article class={`order-card tone-${meta.tone}`}>
-    <header class="order-card-head">
-      <div>
-        <span class="order-no">{order.order_no}</span>
-        <h3>{ORDER_TYPE_LABEL[order.order_type] || order.order_type}</h3>
-        <small>{dateText(order.order_date)} · {ORDER_TYPE_LABEL[order.order_type] || order.order_type}</small>
-      </div>
-      <div class="order-card-side">
-        <span class={`status-pill is-${meta.tone}`}>{meta.label}</span>
-        <strong>{money(order.total)}</strong>
-      </div>
-    </header>
-
-    <ul class="order-items">
-      {#each order.items as item (item.id)}
-        <li><span>{item.qty}× {item.description}</span><b>{money(item.line_total)}</b></li>
-      {/each}
-      {#if order.private_service}
-        <li class="order-service-line">
-          <span>
-            <Icon name="Sparkles" size={13} />
-            {order.service_name} · {order.table_name || '—'}{order.maid_name ? ` · Maid ${order.maid_name}` : ' · maid belum dipilih'}
-          </span>
-          <b>{money(order.service_price)}</b>
-        </li>
-      {/if}
-      {#if order.cheki_addon}
-        <li class="order-service-line">
-          <span><Icon name="Sparkles" size={13} /> Tambahan Cheki · sesi foto polaroid</span>
-          <b>{money(order.cheki_price || 0)}</b>
-        </li>
-      {/if}
-    </ul>
-
-    <div class="order-actions">
-      {#if order.status === 'MENUNGGU' && order.private_service}
-        <div class="inline-field">
-          <select
-            class="input"
-            aria-label={`Pilih maid untuk ${order.order_no}`}
-            value={maidPicks[order.id] ?? ''}
-            onchange={(event) => (maidPicks = { ...maidPicks, [order.id]: Number(event.currentTarget.value) || null })}
-          >
-            <option value="">Pilih maid…</option>
-            {#each availableMaids as maid (maid.id)}
-              <option value={maid.id}>{maid.name} ({maid.maid_code})</option>
-            {/each}
-          </select>
-          <Button small disabled={busy || !maidPicks[order.id]} onclick={() => assignMaid(order)}>
-            <Icon name="UserCheck" size={14} /> Tugaskan Maid
-          </Button>
-        </div>
-      {:else if order.status === 'DITUGASKAN'}
-        <Button small disabled={busy} onclick={() => confirmMaid(order)}>
-          <Icon name="Check" size={14} /> Konfirmasi Maid Masuk
-        </Button>
-      {:else if order.status === 'DILAYANI'}
-        <Button small disabled={busy} onclick={() => completeService(order)}>
-          <Icon name="Check" size={14} /> Selesaikan Layanan
-        </Button>
-        <p class="order-hint">
-          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck, layanan selesai, dan maid kembali siap.
-        </p>
-      {:else if order.status === 'SELESAI' || (order.status === 'MENUNGGU' && !order.private_service)}
-        <div class="inline-field">
-          <select
-            class="input"
-            aria-label={`Metode pembayaran ${order.order_no}`}
-            value={payPicks[order.id] || order.payment_method}
-            onchange={(event) => (payPicks = { ...payPicks, [order.id]: event.currentTarget.value })}
-          >
-            {#each Object.entries(PAYMENT_LABEL) as [value, label] (value)}
-              <option value={value}>{label}</option>
-            {/each}
-          </select>
-          <Button small disabled={busy} onclick={() => payOrder(order)}>
-            <Icon name="Receipt" size={14} /> Bayar &amp; Cetak Kwitansi
-          </Button>
-        </div>
-      {/if}
-      {#if order.status === 'DIBAYAR'}
-        <Button variant="secondary" small onclick={() => (receipt = order)}>
-          <Icon name="Printer" size={14} /> Cetak kwitansi
-        </Button>
-      {/if}
-      {#if ['MENUNGGU', 'DITUGASKAN'].includes(order.status)}
-        <Button variant="ghost" small disabled={busy} onclick={() => cancelOrder(order)}>Batalkan</Button>
-      {/if}
-      <Button variant="ghost" small onclick={() => openDetail(order)}>Detail</Button>
-    </div>
-
-    {#if order.status === 'DIBAYAR'}
-      <p class="order-foot">
-        <Icon name="CheckCircle2" size={13} /> Faktur {order.invoice_no} · {order.payment_label}
-        <span>· {timeText(order.paid_at)}</span>
-      </p>
-    {:else if order.status === 'DILAYANI'}
-      <p class="order-foot"><Icon name="Clock" size={13} /> Mulai dilayani {timeText(order.service_started_at)} · {order.maid_name || '—'}</p>
-    {:else if order.status === 'SELESAI'}
-      <p class="order-foot"><Icon name="CheckCircle2" size={13} /> Layanan selesai {timeText(order.service_ended_at)} · meja {order.table_name || '—'} sudah tersedia kembali</p>
-    {/if}
-  </article>
-{/snippet}
 
 <div class="cycle-page">
   {#if loading}
@@ -896,7 +768,7 @@
       </div>
       <div class="order-grid">
         {#each activeOrders as order (order.id)}
-          {@render orderCard(order)}
+          <OrderCard {order} {maidPicks} {payPicks} {availableMaids} {busy} {assignMaid} {confirmMaid} {completeService} {payOrder} {cancelOrder} {openDetail} {pickMaid} {pickPayment} onReceipt={showReceipt} />
         {:else}
           <div class="panel empty-card">
             <Icon name="ClipboardList" size={26} />
@@ -931,7 +803,7 @@
 
     <div class="order-grid">
       {#each filteredOrders as order (order.id)}
-        {@render orderCard(order)}
+        <OrderCard {order} {maidPicks} {payPicks} {availableMaids} {busy} {assignMaid} {confirmMaid} {completeService} {payOrder} {cancelOrder} {openDetail} {pickMaid} {pickPayment} onReceipt={showReceipt} />
       {:else}
         <div class="panel empty-card">
           <Icon name="ClipboardList" size={26} />
@@ -1078,139 +950,11 @@
 </div>
 
 {#if detail}
-  <Modal title={`Detail ${detail.order_no}`} onClose={() => (detail = null)} maxWidth="720px">
-    {#snippet footer()}
-      <Button variant="secondary" onclick={() => (detail = null)}>Tutup</Button>
-      {#if detail.invoice_no}
-        <Button onclick={receiptFromDetail}><Icon name="Printer" size={15} /> Cetak kwitansi</Button>
-      {/if}
-    {/snippet}
-    <div class="detail-grid">
-      <div><span>Jenis pesanan</span><strong>{ORDER_TYPE_LABEL[detail.order_type] || detail.order_type}</strong></div>
-      <div><span>Status</span><strong>{STATUS_META[detail.status]?.label || detail.status_label}</strong></div>
-      <div><span>Tanggal</span><strong>{dateText(detail.order_date)}</strong></div>
-      <div><span>Pembayaran</span><strong>{PAYMENT_LABEL[detail.payment_method] || detail.payment_method}</strong></div>
-      {#if detail.private_service}
-        <div><span>Layanan</span><strong>{detail.service_name}</strong></div>
-        <div><span>Meja privasi</span><strong>{detail.table_name || '—'}</strong></div>
-        <div><span>Maid</span><strong>{detail.maid_name || 'Belum ditugaskan'}</strong></div>
-        <div><span>Total layanan</span><strong>{money(detail.service_price)}</strong></div>
-      {/if}
-      {#if detail.invoice_no}
-        <div><span>Faktur</span><strong>{detail.invoice_no}</strong></div>
-      {/if}
-    </div>
-
-    <h3 class="detail-title">Rincian pesanan</h3>
-    <ul class="order-items detail-items">
-      {#each detail.items as item (item.id)}
-        <li><span>{item.qty}× {item.description}</span><b>{money(item.line_total)}</b></li>
-      {/each}
-      <li class="detail-total"><span>Total tagihan</span><b>{money(detail.total)}</b></li>
-    </ul>
-
-    {#if detail.events?.length}
-      <h3 class="detail-title">Jejak audit pesanan</h3>
-      <ol class="timeline">
-        {#each detail.events as event (event.id)}
-          <li>
-            <span class="timeline-dot"></span>
-            <div>
-              <strong>{EVENT_LABEL[event.event] || event.event}</strong>
-              <small>{timeText(event.created_at)} · {event.actor_name || 'Sistem'}{event.note ? ` — ${event.note}` : ''}</small>
-            </div>
-          </li>
-        {/each}
-      </ol>
-    {/if}
-  </Modal>
+  <OrderDetailModal {detail} onClose={() => (detail = null)} onReceipt={receiptFromDetail} />
 {/if}
 
 {#if receipt}
-  <Modal
-    title={receipt.invoice_no ? `Kwitansi ${receipt.invoice_no}` : `Pesanan ${receipt.order_no}`}
-    className="receipt-modal"
-    onClose={() => (receipt = null)}
-    maxWidth="480px"
-  >
-    {#snippet footer()}
-      <Button variant="secondary" onclick={() => (receipt = null)}>Tutup</Button>
-      <Button onclick={() => window.print()}><Icon name="Printer" size={15} /> Cetak</Button>
-    {/snippet}
-    <article class="receipt-paper">
-      <header class="receipt-head">
-        <div>
-          <strong>Flaekis SIA</strong>
-          <small>Flakies Kediri · Kasir &amp; Buku Besar</small>
-        </div>
-        <div class="receipt-title">
-          <strong>{receipt.invoice_no ? 'KWITANSI' : 'PESANAN'}</strong>
-          <span>{receipt.invoice_no || receipt.order_no}</span>
-        </div>
-      </header>
-
-      <dl class="receipt-facts">
-        {#if receipt.invoice_no}
-          <div><dt>No. faktur</dt><dd>{receipt.invoice_no}</dd></div>
-        {/if}
-        <div>
-          <dt>Tanggal</dt>
-          <dd>{dateText(receipt.paid_at || receipt.order_date)}{receipt.paid_at ? ` · ${timeText(receipt.paid_at)}` : ''}</dd>
-        </div>
-        <div><dt>Jenis pesanan</dt><dd>{ORDER_TYPE_LABEL[receipt.order_type] || receipt.order_type || '—'}</dd></div>
-        <div class="receipt-fact-wide"><dt>Metode bayar</dt><dd>{PAYMENT_LABEL[receipt.payment_method] || receipt.payment_label || receipt.payment_method || '—'}</dd></div>
-        <div class="receipt-fact-wide"><dt>No. pesanan</dt><dd>{receipt.order_no}</dd></div>
-      </dl>
-
-      <table class="receipt-items">
-        <thead>
-          <tr>
-            <th>Item</th>
-            <th class="num">Qty</th>
-            <th class="num">Harga</th>
-            <th class="num">Jumlah</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each receipt.items || [] as item (item.id)}
-            <tr>
-              <td>{item.description}</td>
-              <td class="num">{item.qty}</td>
-              <td class="num">{money(item.unit_price)}</td>
-              <td class="num">{money(item.line_total)}</td>
-            </tr>
-          {/each}
-          {#if receipt.private_service}
-            <tr class="receipt-service">
-              <td colspan="3">
-                <strong>{receipt.service_name || 'Layanan maid privat'}</strong>
-                <small>{receipt.table_name || '—'}{receipt.maid_name ? ` · Maid ${receipt.maid_name}` : ''}</small>
-              </td>
-              <td class="num">{money(receipt.service_price)}</td>
-            </tr>
-          {/if}
-          {#if receipt.cheki_addon}
-            <tr class="receipt-service">
-              <td colspan="3"><strong>Tambahan Cheki</strong><small>Sesi foto polaroid bersama maid</small></td>
-              <td class="num">{money(receipt.cheki_price || 0)}</td>
-            </tr>
-          {/if}
-        </tbody>
-      </table>
-
-      <div class="receipt-totals">
-        <div><span>Subtotal menu</span><b>{money(receipt.subtotal_menu)}</b></div>
-        {#if receipt.private_service}
-          <div><span>Layanan maid privat</span><b>{money(receipt.service_price)}</b></div>
-        {/if}
-        {#if receipt.cheki_addon}
-          <div><span>Tambahan Cheki</span><b>{money(receipt.cheki_price || 0)}</b></div>
-        {/if}
-        <div class="receipt-grand"><span>Total bayar</span><strong>{money(receipt.total)}</strong></div>
-        <p class="receipt-tax">Sudah termasuk PPN.</p>
-      </div>
-    </article>
-  </Modal>
+  <ReceiptModal {receipt} onClose={() => (receipt = null)} />
 {/if}
 
 {#if menuModal}

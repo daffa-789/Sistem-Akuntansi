@@ -1,9 +1,5 @@
-// Konfigurasi Flaekis SIA.
-//
-// Aturan pencarian nilai (sama persis dengan Rust):
-//   1. Variabel lingkungan nyata menang.
-//   2. Kalau kosong/tidak ada, nilai dari berkas .env di folder kerja.
-//   3. Kalau tetap kosong, bawaan yang sama dengan versi Rust dipakai.
+// Konfigurasi Flaekis SIA. Nilai dari environment variable; berkas .env
+// dimuat otomatis oleh Bun sehingga tidak perlu parser sendiri.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -24,14 +20,9 @@ export interface Config {
 const FALLBACK_DATABASE_NAME = 'flaekis.sqlite'
 
 export function loadConfig(): Config {
-  const envVars = readDotenv('.env')
-
   const getVar = (key: string): string | null => {
-    const fromProcess = process.env[key]
-    if (fromProcess !== undefined && fromProcess.trim() !== '') return fromProcess
-    const fromFile = envVars[key]
-    if (fromFile !== undefined && fromFile.trim() !== '') return fromFile
-    return null
+    const value = process.env[key]
+    return value !== undefined && value.trim() !== '' ? value.trim() : null
   }
 
   const portRaw = getVar('PORT')
@@ -54,24 +45,7 @@ export function loadConfig(): Config {
 }
 
 function resolveDatabaseFile(explicit: string | null): string {
-  if (explicit && explicit.trim() !== '') return explicit.trim()
-
-  const local = path.join('database', FALLBACK_DATABASE_NAME)
-  // Versi Rust memakai "Cargo.toml ada di cwd" sebagai penanda mode repo.
-  // Setelah migrasi, penandanya package.json — makna yang sama.
-  if (fs.existsSync('package.json')) return local
-
-  const base = process.env.LOCALAPPDATA || process.env.APPDATA
-  if (base) {
-    const appDir = path.join(base, 'FlaekisSIA')
-    try {
-      fs.mkdirSync(appDir, { recursive: true })
-      return path.join(appDir, FALLBACK_DATABASE_NAME)
-    } catch {
-      /* abaikan, jatuh ke folder lokal */
-    }
-  }
-  return local
+  return explicit?.trim() ? explicit.trim() : path.join('database', FALLBACK_DATABASE_NAME)
 }
 
 function readVersion(): string {
@@ -84,36 +58,7 @@ function readVersion(): string {
   return '1.0.0'
 }
 
-// Parser .env mini — port dari read_dotenv di Rust: komentar #, awalan
-// "export " opsional, tanda kutip tunggal/ganda dibuang.
-function readDotenv(file: string): Record<string, string> {
-  const values: Record<string, string> = {}
-  let text: string
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch {
-    return values
-  }
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('#')) continue
-    const index = line.indexOf('=')
-    if (index < 0) continue
-    const key = line.slice(0, index).trim().replace(/^export\s+/, '')
-    let value = line.slice(index + 1).trim()
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1)
-    }
-    values[key] = value
-  }
-  return values
-}
-
-/** Folder tempat database & berkas data (musik) berada. */
+/** Folder tempat database berada. */
 export function dataDirOf(databaseFile: string): string {
   const parent = path.dirname(databaseFile)
   return parent === '' ? '.' : parent

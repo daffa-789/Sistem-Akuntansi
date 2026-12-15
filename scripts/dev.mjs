@@ -14,9 +14,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const isWindows = process.platform === 'win32'
-// Variabel lingkungan asli selalu menang atas isi .env (sama seperti loadConfig di server/config.ts).
-const dotenvValues = readDotenv('.env')
-const env = { ...dotenvValues, ...filteredProcessEnv() }
+// Skrip ini dijalankan Bun (`bun scripts/dev.mjs`) sehingga .env sudah ter-loading ke process.env.
+const env = filteredProcessEnv()
 const vite = path.resolve('node_modules', 'vite', 'bin', 'vite.js')
 
 function filteredProcessEnv() {
@@ -74,17 +73,13 @@ function watch(child, label) {
 
 console.log('[dev] backend Bun diminta berjalan lebih dulu supaya port-nya dapat dibaca Vite...')
 
-const nodemonBin = path.resolve('node_modules', 'nodemon', 'bin', 'nodemon.js')
-if (!fs.existsSync(nodemonBin)) {
-  console.error('Nodemon belum terpasang: jalankan `bun install` lebih dulu.')
-  process.exit(1)
-}
-const serverChild = spawn(process.execPath, [nodemonBin, '--config', path.resolve('nodemon.json')], {
+// bun --watch menggantikan nodemon: rebuild-restart server otomatis saat berkas berubah.
+const serverChild = spawn(process.execPath, ['--watch', 'run', 'server/index.ts', '-no-browser'], {
   stdio: ['ignore', 'pipe', 'inherit'],
   windowsHide: true,
   env
 })
-watch(serverChild, 'backend Bun (nodemon)')
+watch(serverChild, 'backend Bun')
 
 // Sambil menunggu, keluaran backend tetap ditampilkan apa adanya.
 waitForMarker(serverChild.stdout, /Flaekis SIA siap di http:\/\/localhost:(\d+)/, 240000)
@@ -135,7 +130,7 @@ function waitForMarker(stream, pattern, timeoutMs) {
         done = true
         clearTimeout(timer)
         // Pendengar data dibiarkan terpasang supaya log berikutnya (restart
-        // nodemon, HMR Vite) tetap tampil dan pipa tidak macet.
+        // backend otomatis, HMR Vite) tetap tampil dan pipa tidak macet.
         resolve(match[1])
       }
     }
@@ -151,26 +146,3 @@ function waitForMarker(stream, pattern, timeoutMs) {
   })
 }
 
-// Parser .env mini: KOLOM=nilai, komentar #, tanda kutip opsional.
-function readDotenv(file) {
-  const values = {}
-  let text
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch {
-    return values
-  }
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('#')) continue
-    const index = line.indexOf('=')
-    if (index < 0) continue
-    const key = line.slice(0, index).trim().replace(/^export\s+/, '')
-    let value = line.slice(index + 1).trim()
-    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
-      value = value.slice(1, -1)
-    }
-    values[key] = value
-  }
-  return values
-}
