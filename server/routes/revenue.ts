@@ -278,6 +278,82 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     }
   }
 
+  /** Posting jurnal pendapatan + faktur lalu tandai pesanan DIBAYAR. Dipanggil di dalam transaksi. */
+  function settleOrder(ctx: Ctx, order: AnyRow, paymentMethod: string, paymentDate: string) {
+    const subtotal = roundMoney(Number(order.subtotal_menu))
+    const servicePrice = roundMoney(Number(order.service_price))
+    const total = grandTotal(subtotal, servicePrice)
+    const cashAccount = accountId(cashAccountCodeFor(paymentMethod))
+    const menuAccount = accountId('4100')
+    const serviceAccount = accountId('4110')
+
+    const lines: AmountedLine[] = [
+      {
+        account_id: cashAccount,
+        debit: total,
+        credit: 0,
+        memo: `Penerimaan ${PAYMENT_LABEL[paymentMethod] || paymentMethod} — ${order.order_no}`,
+        line_no: 1,
+        source: 'REVENUE',
+        entry_date: paymentDate,
+        voucher_no: '',
+        description: ''
+      }
+    ]
+    if (subtotal > 0) {
+      lines.push({
+        account_id: menuAccount,
+        debit: 0,
+        credit: subtotal,
+        memo: `Pendapatan menu — ${order.order_no}`,
+        line_no: lines.length + 1,
+        source: 'REVENUE',
+        entry_date: paymentDate,
+        voucher_no: '',
+        description: ''
+      })
+    }
+    if (servicePrice > 0) {
+      lines.push({
+        account_id: serviceAccount,
+        debit: 0,
+        credit: servicePrice,
+        memo: `Layanan ${order.service_name || 'maid privat'} — ${order.order_no}`,
+        line_no: lines.length + 1,
+        source: 'REVENUE',
+        entry_date: paymentDate,
+        voucher_no: '',
+        description: ''
+      })
+    }
+    const balanced = assertBalanced(lines)
+
+    const descriptionParts = [`Penjualan ${order.order_no}`]
+    if (Number(order.private_service) === 1) {
+      const tableName = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)).name : ''
+      const maidName = order.maid_id ? maidOf(Number(order.maid_id)).name : ''
+      descriptionParts.push(
+        `${order.service_name || 'Maid privat'}${tableName ? ` · ${tableName}` : ''}${maidName ? ` · Maid ${maidName}` : ''}`
+      )
+    }
+
+    const journalId = postJournal(ctx, paymentDate, descriptionParts.join(' · '), balanced)
+    const invoiceNo = nextDocNo('FJ', 'revenue_orders', 'invoice_no', paymentDate)
+    db.run(
+      `UPDATE revenue_orders SET status = 'DIBAYAR', paid_at = ?, payment_method = ?, invoice_no = ?,
+       journal_id = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+      [localTimestamp(), paymentMethod, invoiceNo, journalId, order.id, companyId]
+    )
+    addEvent(
+      order.id,
+      'DIBAYAR',
+      ctx,
+      `Faktur ${invoiceNo} · ${PAYMENT_LABEL[paymentMethod] || paymentMethod} · jurnal diposting`
+    )
+    audit(ctx, 'REVENUE_ORDER', order.id, 'PAID', { orderNo: order.order_no, invoiceNo, total, journalId })
+    return { journalId, invoiceNo, total }
+  }
+
   return [
     // ---------------------------------------------------------------- master
     ['GET', '/api/revenue/menu-items', () => {
@@ -651,7 +727,12 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         )
       }
       const table = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)) : null
+      const paymentMethod = String(order.payment_method || 'TUNAI')
+      if (!PAYMENT_METHODS.includes(paymentMethod as any)) throw AppError.badRequest('Metode pembayaran tidak dikenal.')
+      const paymentDate = String(order.order_date)
+      if (!isValidDate(paymentDate)) throw AppError.badRequest('Tanggal pembayaran tidak valid.')
       const endedAt = localTimestamp()
+      let settlement = { journalId: 0, invoiceNo: '', total: 0 }
       state.db.withTransaction(() => {
         db.run(
           `UPDATE revenue_orders SET status = 'SELESAI', service_ended_at = ?,
@@ -671,8 +752,20 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
           orderNo: order.order_no,
           table: table?.name ?? null
         })
+        // Layanan privat dibayar saat pesanan dibuat, jadi penyelesaian langsung melunasi pesanan.
+        settlement = settleOrder(ctx, order, paymentMethod, paymentDate)
       })
-      return Response.json({ ok: true, status: 'SELESAI', service_ended_at: endedAt, table_released: Boolean(table) })
+      return Response.json({
+        ok: true,
+        status: 'DIBAYAR',
+        service_ended_at: endedAt,
+        table_released: Boolean(table),
+        invoice_no: settlement.invoiceNo,
+        journal_id: settlement.journalId,
+        total: settlement.total,
+        payment_method: paymentMethod,
+        order: enrichOrder(orderOf(order.id))
+      })
     }],
 
     ['POST', '/api/revenue/orders/:id/pay', async (ctx) => {
@@ -695,81 +788,16 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       const paymentDate = strField(body, 'payment_date') || String(order.order_date)
       if (!isValidDate(paymentDate)) throw AppError.badRequest('Tanggal pembayaran tidak valid.')
 
-      const subtotal = roundMoney(Number(order.subtotal_menu))
-      const servicePrice = roundMoney(Number(order.service_price))
-      const total = grandTotal(subtotal, servicePrice)
-      const cashAccount = accountId(cashAccountCodeFor(paymentMethod))
-      const menuAccount = accountId('4100')
-      const serviceAccount = accountId('4110')
-
-      const lines: AmountedLine[] = [
-        {
-          account_id: cashAccount,
-          debit: total,
-          credit: 0,
-          memo: `Penerimaan ${PAYMENT_LABEL[paymentMethod] || paymentMethod} — ${order.order_no}`,
-          line_no: 1,
-          source: 'REVENUE',
-          entry_date: paymentDate,
-          voucher_no: '',
-          description: ''
-        }
-      ]
-      if (subtotal > 0) {
-        lines.push({
-          account_id: menuAccount,
-          debit: 0,
-          credit: subtotal,
-          memo: `Pendapatan menu — ${order.order_no}`,
-          line_no: lines.length + 1,
-          source: 'REVENUE',
-          entry_date: paymentDate,
-          voucher_no: '',
-          description: ''
-        })
-      }
-      if (servicePrice > 0) {
-        lines.push({
-          account_id: serviceAccount,
-          debit: 0,
-          credit: servicePrice,
-          memo: `Layanan ${order.service_name || 'maid privat'} — ${order.order_no}`,
-          line_no: lines.length + 1,
-          source: 'REVENUE',
-          entry_date: paymentDate,
-          voucher_no: '',
-          description: ''
-        })
-      }
-      const balanced = assertBalanced(lines)
-
-      const descriptionParts = [`Penjualan ${order.order_no}`]
-      if (Number(order.private_service) === 1) {
-        const tableName = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)).name : ''
-        const maidName = order.maid_id ? maidOf(Number(order.maid_id)).name : ''
-        descriptionParts.push(`${order.service_name || 'Maid privat'}${tableName ? ` · ${tableName}` : ''}${maidName ? ` · Maid ${maidName}` : ''}`)
-      }
-      const description = descriptionParts.join(' · ')
-
-      let journalId = 0
-      let invoiceNo = ''
+      let settlement = { journalId: 0, invoiceNo: '', total: 0 }
       state.db.withTransaction(() => {
-        journalId = postJournal(ctx, paymentDate, description, balanced)
-        invoiceNo = nextDocNo('FJ', 'revenue_orders', 'invoice_no', paymentDate)
-        db.run(
-          `UPDATE revenue_orders SET status = 'DIBAYAR', paid_at = ?, payment_method = ?, invoice_no = ?,
-           journal_id = ?, updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
-          [localTimestamp(), paymentMethod, invoiceNo, journalId, order.id, companyId]
-        )
-        addEvent(order.id, 'DIBAYAR', ctx, `Faktur ${invoiceNo} · ${PAYMENT_LABEL[paymentMethod] || paymentMethod} · jurnal diposting`)
-        audit(ctx, 'REVENUE_ORDER', order.id, 'PAID', { orderNo: order.order_no, invoiceNo, total, journalId })
+        settlement = settleOrder(ctx, order, paymentMethod, paymentDate)
       })
       return Response.json({
         ok: true,
         status: 'DIBAYAR',
-        invoice_no: invoiceNo,
-        journal_id: journalId,
-        total,
+        invoice_no: settlement.invoiceNo,
+        journal_id: settlement.journalId,
+        total: settlement.total,
         payment_method: paymentMethod,
         order: enrichOrder(orderOf(order.id))
       })

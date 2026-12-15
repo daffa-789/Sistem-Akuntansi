@@ -316,12 +316,22 @@
     act(`/api/revenue/orders/${order.id}/confirm-maid`, {}, `Maid dikonfirmasi masuk melayani pelanggan (${order.order_no}).`)
   }
 
-  function completeService(order) {
-    act(
+  async function completeService(order) {
+    const result = await act(
       `/api/revenue/orders/${order.id}/complete-service`,
       {},
       `Layanan ${order.order_no} selesai. Meja privasi otomatis ter-uncheck dan tersedia kembali.`
     )
+    receiptFromResult(order, result, order.payment_method)
+  }
+
+  function receiptFromResult(order, result, method) {
+    if (!result?.invoice_no) return
+    receipt = result.order || {
+      ...order,
+      invoice_no: result.invoice_no,
+      payment_method: result.payment_method || method
+    }
   }
 
   async function payOrder(order) {
@@ -331,13 +341,7 @@
       { payment_method: method },
       `Pembayaran ${order.order_no} diterima.`
     )
-    if (result?.invoice_no) {
-      receipt = result.order || {
-        ...order,
-        invoice_no: result.invoice_no,
-        payment_method: result.payment_method || method
-      }
-    }
+    receiptFromResult(order, result, method)
   }
 
   function receiptFromDetail() {
@@ -540,7 +544,7 @@
           <Icon name="Check" size={14} /> Selesaikan Layanan
         </Button>
         <p class="order-hint">
-          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck dan maid kembali siap.
+          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck, layanan selesai, dan kwitansi langsung terbit.
         </p>
       {:else if order.status === 'SELESAI' || (order.status === 'MENUNGGU' && !order.private_service)}
         <div class="inline-field">

@@ -145,8 +145,9 @@ describe('Db.bootstrap', () => {
     // Karyawan awal hanya maid, namanya sama dengan daftar maid di modul pendapatan.
     expect(count('payroll_employees')).toBe(4)
     const employeeRows = db.connection
-      .query('SELECT name, department, position, basic_salary, fixed_allowance FROM payroll_employees ORDER BY employee_code')
+      .query('SELECT employee_code, name, department, position, basic_salary, fixed_allowance FROM payroll_employees ORDER BY employee_code')
       .all() as Array<{
+        employee_code: string
         name: string
         department: string
         position: string
@@ -154,7 +155,8 @@ describe('Db.bootstrap', () => {
         fixed_allowance: number
       }>
     expect(employeeRows.map((row) => row.name)).toEqual(['Sakura', 'Mochi', 'Yuki', 'Hana'])
-    expect(employeeRows.every((row) => row.department === 'Pelayanan' && row.position === 'Maid')).toBe(true)
+    expect(employeeRows.map((row) => row.employee_code)).toEqual(['MAI-001', 'MAI-002', 'MAI-003', 'MAI-004'])
+    expect(employeeRows.every((row) => row.department === 'Maid' && row.position === '')).toBe(true)
     expect(employeeRows.every((row) => row.basic_salary > 0 && row.fixed_allowance > 0)).toBe(true)
     expect(count('revenue_private_services')).toBe(4)
     const serviceNames = (
@@ -198,6 +200,30 @@ describe('Db.bootstrap', () => {
         (1, 'P3', 'Meja Hanami', 4),
         (1, 'P4', 'Meja Kawaii', 4)`
     )
+    raw.run(`CREATE TABLE payroll_employees (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      employee_code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      department TEXT NOT NULL DEFAULT '',
+      position TEXT NOT NULL DEFAULT '',
+      employment_type TEXT NOT NULL DEFAULT 'PKWTT',
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      join_date TEXT NOT NULL,
+      exit_date TEXT NULL,
+      bank_name TEXT NULL,
+      bank_account TEXT NULL,
+      basic_salary REAL NOT NULL DEFAULT 0,
+      fixed_allowance REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      UNIQUE(company_id, employee_code)
+    )`)
+    raw.run(
+      `INSERT INTO payroll_employees
+        (company_id, employee_code, name, department, position, join_date, basic_salary, fixed_allowance)
+       VALUES (1, 'PEL-MAI-001', 'Sakura', 'Pelayanan', 'Maid', '2025-01-15', 2600000, 250000)`
+    )
     raw.close()
 
     const db = Db.open(legacyFile)
@@ -215,6 +241,10 @@ describe('Db.bootstrap', () => {
       .all() as Array<{ name: string; capacity: number }>
     expect(tables.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
     expect(tables.every((row) => row.capacity === 2)).toBe(true)
+    const employee = db.connection
+      .query('SELECT employee_code, department, position FROM payroll_employees WHERE name = ?')
+      .get('Sakura') as { employee_code: string; department: string; position: string }
+    expect(employee).toEqual({ employee_code: 'MAI-001', department: 'Maid', position: '' })
     db.connection.close()
   })
 })

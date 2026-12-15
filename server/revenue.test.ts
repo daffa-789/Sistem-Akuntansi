@@ -318,31 +318,35 @@ describe('layanan maid privat', () => {
     expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DILAYANI')
 
     const completed = await api('POST', `/api/revenue/orders/${created.payload.id}/complete-service`)
-    expect(completed.payload.status).toBe('SELESAI')
+    expect(completed.status).toBe(200)
+    expect(completed.payload.status).toBe('DIBAYAR')
     expect(completed.payload.table_released).toBe(true)
+    expect(completed.payload.invoice_no).toContain('FJ-')
 
     // Meja privasi otomatis ter-uncheck dan maid kembali SIAP setelah layanan selesai.
     const released = (await tables()).find((row) => row.id === table[0].id)
     expect(released.occupied).toBe(false)
     expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('SIAP')
 
-    const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {})
-    expect(paid.payload.status).toBe('DIBAYAR')
-    expect(paid.payload.invoice_no).toContain('FJ-')
-    // Respons pembayaran membawa data pesanan lengkap untuk kwitansi.
-    expect(paid.payload.order).toMatchObject({
+    // Layanan privat langsung lunas saat diselesaikan (dibayar di awal pesanan),
+    // jadi pembayaran ulang ditolak dan kwitansi sudah membawa data lengkap.
+    expectBadRequest(
+      await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {}),
+      'sudah dibayar'
+    )
+    expect(completed.payload.order).toMatchObject({
       id: created.payload.id,
       status: 'DIBAYAR',
-      invoice_no: paid.payload.invoice_no,
+      invoice_no: completed.payload.invoice_no,
       payment_method: 'QRIS',
       table_name: 'Meja 1',
       maid_name: maid[0].name,
       service_name: service[1].name
     })
-    expect(paid.payload.order.items).toHaveLength(1)
-    expect(paid.payload.order.total).toBe(Number(menu[0].unit_price) + Number(service[1].price))
+    expect(completed.payload.order.items).toHaveLength(1)
+    expect(completed.payload.order.total).toBe(Number(menu[0].unit_price) + Number(service[1].price))
 
-    const lines = journalLines(paid.payload.journal_id)
+    const lines = journalLines(completed.payload.journal_id)
     const servicePrice = Number(service[1].price)
     expect(lines[0].code).toBe('1110')
     expect(lines[0].debit).toBe(Number(menu[0].unit_price) + servicePrice)

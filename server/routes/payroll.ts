@@ -444,7 +444,7 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
   }
 
   function nextEmployeeCode(department: string, position: string): string {
-    const prefix = `${codeAbbr(department)}-${codeAbbr(position)}`
+    const prefix = position ? `${codeAbbr(department)}-${codeAbbr(position)}` : codeAbbr(department)
     const rows = db
       .query('SELECT employee_code FROM payroll_employees WHERE company_id = ? AND employee_code LIKE ?')
       .all(companyId, `${prefix}-%`) as Array<{ employee_code: string }>
@@ -464,8 +464,8 @@ export function payrollRoutes(state: AppState): Array<[string, string, Handler]>
     const status = strField(body, 'status') || 'ACTIVE'
     const exitDate = strField(body, 'exit_date')
     if (body.employee_code !== undefined && !code) throw AppError.badRequest('Kode karyawan wajib diisi.')
-    if (!partial && (!strField(body, 'department') || !strField(body, 'position'))) {
-      throw AppError.badRequest('Bagian dan jabatan wajib diisi.')
+    if (!partial && !strField(body, 'department')) {
+      throw AppError.badRequest('Bagian wajib diisi.')
     }
     if (!partial || body.name !== undefined) {
       if (!name) throw AppError.badRequest('Nama karyawan wajib diisi.')

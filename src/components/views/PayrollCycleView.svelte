@@ -17,7 +17,7 @@
   const NUMERIC_FIELDS = ['basic_salary', 'fixed_allowance']
   const NULLABLE_FIELDS = ['exit_date', 'bank_name', 'bank_account']
   const CHANGE_FIELDS = [
-    ...NUMERIC_FIELDS, 'name', 'department', 'position',
+    ...NUMERIC_FIELDS, 'name', 'department',
     'employment_type', 'join_date', ...NULLABLE_FIELDS, 'status'
   ]
   const FIELD_LABELS = {
@@ -53,10 +53,8 @@
     ['Pembayaran', 'Memverifikasi penerima, membayar, dan merekonsiliasi dengan bank.']
   ]
 
-  // Semua pelayan di kafe adalah maid; tidak ada jabatan lain seperti Butler/Waiter.
-  const DEPARTMENT_ROLES = {
-    Pelayanan: ['Maid']
-  }
+  // Semua pelayan di kafe adalah maid; bagian tunggal "Maid", tanpa jabatan terpisah.
+  const DEPARTMENTS = ['Maid']
   const BANK_OPTIONS = ['BRI', 'BNI', 'Mandiri', 'BCA', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'Bank Syariah Indonesia', 'Lainnya']
 
   function codeAbbr(value) {
@@ -114,7 +112,7 @@
     return {
       employee_code: '',
       name: '',
-      department: '',
+      department: 'Maid',
       position: '',
       employment_type: 'PKWTT',
       status: 'ACTIVE',
@@ -351,8 +349,7 @@
     return employees.filter((employee) => !needle || [
       employee.employee_code,
       employee.name,
-      employee.department,
-      employee.position
+      employee.department
     ].some((value) => String(value || '').toLocaleLowerCase('id').includes(needle)))
   })
 
@@ -375,19 +372,16 @@
     employeeModal = { ...employeeModal, [key]: value }
   }
 
-  /** Ganti bagian: jabatan diisi ulang sesuai daftar jabatan bagian tersebut. */
   function patchDepartment(value) {
-    const roles = DEPARTMENT_ROLES[value] || []
-    const keep = roles.includes(employeeModal.position)
-    employeeModal = { ...employeeModal, department: value, position: keep ? employeeModal.position : (roles[0] || '') }
+    employeeModal = { ...employeeModal, department: value }
   }
 
   async function saveEmployee(event) {
     event.preventDefault()
     const draft = employeeModal
     if (!draft) return
-    if (!draft.name.trim() || !draft.department || !draft.position || !draft.join_date) {
-      notify('Nama, bagian, jabatan, dan tanggal masuk wajib diisi.', true)
+    if (!draft.name.trim() || !draft.department || !draft.join_date) {
+      notify('Nama, bagian, dan tanggal masuk wajib diisi.', true)
       return
     }
     if (Number(draft.basic_salary || 0) < 0 || Number(draft.fixed_allowance || 0) < 0) {
@@ -397,7 +391,6 @@
     const payload = {
       name: draft.name.trim(),
       department: draft.department,
-      position: draft.position,
       employment_type: draft.employment_type,
       status: draft.status,
       join_date: draft.join_date,
@@ -722,17 +715,17 @@
 
   <section class="panel panel-tight cycle-table-panel">
     <div class="cycle-table-heading">
-      <div><h2>Data induk karyawan</h2><p>Identitas, jabatan, status kepegawaian, dan gaji yang dipakai dalam perhitungan.</p></div>
+      <div><h2>Data induk karyawan</h2><p>Identitas, bagian, status kepegawaian, dan gaji yang dipakai dalam perhitungan.</p></div>
       <label class="cycle-search"><span class="sr-only">Cari karyawan</span><input value={query} oninput={(event) => { query = event.currentTarget.value }} placeholder="Cari kode, nama, atau bagian" /></label>
     </div>
     <div class="cycle-table-wrap"><table class="cycle-table">
-      <thead><tr><th>Kode</th><th>Nama</th><th>Bagian / jabatan</th><th>Kontrak</th><th class="num">Gaji pokok</th><th class="num">Tunjangan</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Kode</th><th>Nama</th><th>Bagian</th><th>Kontrak</th><th class="num">Gaji pokok</th><th class="num">Tunjangan</th><th>Status</th><th></th></tr></thead>
       <tbody>
         {#each filteredEmployees as employee (employee.id)}
           <tr>
             <td><strong class="cycle-id">{employee.employee_code}</strong></td>
             <td class="cycle-party"><strong>{employee.name}</strong></td>
-            <td>{employee.department || '—'}<small>{employee.position || '—'}</small></td>
+            <td>{employee.department || '—'}</td>
             <td>{employee.employment_type}</td>
             <td class="num">{money(employee.basic_salary)}</td>
             <td class="num">{money(employee.fixed_allowance)}</td>
@@ -953,12 +946,11 @@
     <form id="cycle-employee-form" class="cycle-form" onsubmit={saveEmployee}>
       <p class="cycle-form-intro">{employeeModal.id
         ? 'Perubahan data karyawan dan gaji harus disetujui sebelum periode gaji disetujui. Isi alasan perubahan di bawah.'
-        : 'Nama, bagian, jabatan, dan tanggal masuk wajib diisi. Kode karyawan dibuat otomatis.'}</p>
+        : 'Nama, bagian, dan tanggal masuk wajib diisi. Kode karyawan dibuat otomatis.'}</p>
       <div class="cycle-form-grid">
-        <label class="cycle-field"><span>Kode karyawan</span><input class="input" value={employeeModal.employee_code || (employeeModal.department && employeeModal.position ? `${codeAbbr(employeeModal.department)}-${codeAbbr(employeeModal.position)}-001` : 'Otomatis setelah disimpan')} disabled /></label>
+        <label class="cycle-field"><span>Kode karyawan</span><input class="input" value={employeeModal.employee_code || (employeeModal.department ? `${codeAbbr(employeeModal.department)}-001` : 'Otomatis setelah disimpan')} disabled /></label>
         <label class="cycle-field"><span>Nama karyawan</span><input class="input" required maxlength="100" value={employeeModal.name} oninput={(event) => patchEmployee('name', event.currentTarget.value)} /></label>
-        <label class="cycle-field"><span>Bagian</span><select class="input" required value={employeeModal.department} onchange={(event) => patchDepartment(event.currentTarget.value)}><option value="" disabled>Pilih bagian kerja</option>{#each Object.keys(DEPARTMENT_ROLES) as department (department)}<option value={department}>{department}</option>{/each}{#if employeeModal.department && !Object.keys(DEPARTMENT_ROLES).includes(employeeModal.department)}<option value={employeeModal.department}>{employeeModal.department}</option>{/if}</select></label>
-        <label class="cycle-field"><span>Jabatan</span><select class="input" required value={employeeModal.position} onchange={(event) => patchEmployee('position', event.currentTarget.value)}>{#if !employeeModal.department}<option value="" disabled>Pilih bagian dulu</option>{/if}{#each (DEPARTMENT_ROLES[employeeModal.department] || []) as role (role)}<option value={role}>{role}</option>{/each}{#if employeeModal.position && !(DEPARTMENT_ROLES[employeeModal.department] || []).includes(employeeModal.position)}<option value={employeeModal.position}>{employeeModal.position}</option>{/if}</select></label>
+        <label class="cycle-field"><span>Bagian</span><select class="input" required value={employeeModal.department} onchange={(event) => patchDepartment(event.currentTarget.value)}><option value="" disabled>Pilih bagian kerja</option>{#each DEPARTMENTS as department (department)}<option value={department}>{department}</option>{/each}{#if employeeModal.department && !DEPARTMENTS.includes(employeeModal.department)}<option value={employeeModal.department}>{employeeModal.department}</option>{/if}</select></label>
         <label class="cycle-field"><span>Jenis kontrak</span><select class="input" value={employeeModal.employment_type} onchange={(event) => patchEmployee('employment_type', event.currentTarget.value)}><option value="PKWTT">PKWTT</option><option value="PKWT">PKWT</option></select></label>
         <label class="cycle-field"><span>Status karyawan</span><select class="input" value={employeeModal.status} onchange={(event) => { const next = event.currentTarget.value; employeeModal = { ...employeeModal, status: next, exit_date: next === 'INACTIVE' ? todayISO() : '' } }}><option value="ACTIVE">Aktif</option><option value="INACTIVE">Nonaktif</option></select></label>
         <label class="cycle-field"><span>Tanggal masuk</span><input class="input" type="date" required value={employeeModal.join_date} oninput={(event) => patchEmployee('join_date', event.currentTarget.value)} /></label>
@@ -1057,7 +1049,6 @@
         <dl class="payslip-facts">
           <div><dt>Nama</dt><dd>{slipModal.employee.name}</dd></div>
           <div><dt>Kode karyawan</dt><dd>{slipModal.employee.employee_code}</dd></div>
-          <div><dt>Jabatan</dt><dd>{slipModal.employee.position || '—'}</dd></div>
           <div><dt>Bagian</dt><dd>{slipModal.employee.department || '—'}</dd></div>
           <div><dt>Kontrak</dt><dd>{slipModal.employee.employment_type}</dd></div>
           <div><dt>Rekening</dt><dd>{[slipModal.employee.bank_name, slipModal.employee.bank_account].filter(Boolean).join(' · ') || '—'}</dd></div>

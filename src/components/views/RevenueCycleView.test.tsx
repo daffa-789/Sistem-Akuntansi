@@ -185,7 +185,7 @@ beforeEach(() => {
         })
       }
     }
-    if (method === 'POST' && url.endsWith('/pay')) {
+    if (method === 'POST' && (url.endsWith('/pay') || url.endsWith('/complete-service'))) {
       const id = Number(url.split('/').slice(-2)[0])
       const source = ordersState.find((order) => order.id === id) || servedOrder
       const paid = {
@@ -311,14 +311,15 @@ describe('RevenueCycleView', () => {
     expect(cards.find((card) => card.text.includes('Yuki'))?.className).toContain('is-done')
   })
 
-  it('membuka kwitansi setelah pembayaran dan menyediakan cetak ulang dari kartu serta detail', async () => {    ordersState = [dilayaniOrder, servedOrder, paidOrder]
+  it('menyelesaikan layanan privat langsung lunas dan membuka kwitansi', async () => {
+    ordersState = [dilayaniOrder, servedOrder, paidOrder]
     render({ view: 'pesanan' })
     await flush()
 
     expect(container.textContent).toContain('Maid melapor ke kasir setelah layanan selesai')
 
-    // Bayar pesanan SELESAI -> kwitansi otomatis terbuka.
-    await click('Bayar & Cetak Kwitansi')
+    // Selesaikan layanan DILAYANI -> pesanan langsung DIBAYAR dan kwitansi terbuka.
+    await click('Selesaikan Layanan')
     const receiptModal = container.querySelector('.receipt-modal') as HTMLElement
     expect(receiptModal).toBeTruthy()
     expect(receiptModal.textContent).toContain('KWITANSI')

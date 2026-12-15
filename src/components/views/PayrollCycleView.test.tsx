@@ -333,21 +333,20 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     expect(field.selectionStart).toBe(5)
   })
 
-  it('hanya menyediakan jabatan Maid untuk bagian Pelayanan', async () => {
+  it('form karyawan hanya punya bagian Maid tanpa jabatan terpisah', async () => {
     render()
     await flush()
     await click('Tambah karyawan')
-    await setField('Bagian', 'Pelayanan', 'change')
 
-    const departmentSelect = Array.from(container.querySelectorAll('label'))
-      .find((label) => label.querySelector('span')?.textContent?.trim() === 'Bagian')
-      ?.querySelector('select') as HTMLSelectElement
-    expect(Array.from(departmentSelect.options).map((option) => option.value)).toEqual(['', 'Pelayanan'])
+    const fieldLabel = (label: string) =>
+      Array.from(container.querySelectorAll('label')).find(
+        (candidate) => candidate.querySelector('span')?.textContent?.trim() === label
+      )
+    expect(fieldLabel('Jabatan')).toBeUndefined()
 
-    const positionSelect = Array.from(container.querySelectorAll('label'))
-      .find((label) => label.querySelector('span')?.textContent?.trim() === 'Jabatan')
-      ?.querySelector('select') as HTMLSelectElement
-    expect(Array.from(positionSelect.options).map((option) => option.textContent?.trim())).toEqual(['Maid'])
+    const departmentSelect = fieldLabel('Bagian')?.querySelector('select') as HTMLSelectElement
+    expect(Array.from(departmentSelect.options).map((option) => option.value)).toEqual(['', 'Maid'])
+    expect(departmentSelect.value).toBe('Maid')
   })
 
   it('mengajukan nonaktif melalui perubahan yang disetujui, bukan DELETE langsung', async () => {

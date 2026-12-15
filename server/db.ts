@@ -60,10 +60,10 @@ export const SEED_MAIDS = [
 
 /** Data karyawan awal: hanya maid, namanya sama dengan SEED_MAIDS agar modul pendapatan & penggajian sesuai. */
 export const SEED_EMPLOYEES = [
-  ['PEL-MAI-001', 'Sakura', 'Pelayanan', 'Maid', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
-  ['PEL-MAI-002', 'Mochi', 'Pelayanan', 'Maid', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
-  ['PEL-MAI-003', 'Yuki', 'Pelayanan', 'Maid', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
-  ['PEL-MAI-004', 'Hana', 'Pelayanan', 'Maid', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804']
+  ['MAI-001', 'Sakura', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
+  ['MAI-002', 'Mochi', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
+  ['MAI-003', 'Yuki', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
+  ['MAI-004', 'Hana', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804']
 ] as const
 
 export const SEED_SERVICES = [
@@ -242,6 +242,24 @@ export class Db {
           )
         }
       }
+      // Rapikan karyawan lama: bagian Pelayanan -> Maid tanpa jabatan, kode PEL-MAI-xxx -> MAI-xxx.
+      for (let index = 0; index < SEED_EMPLOYEES.length; index += 1) {
+        const newCode = SEED_EMPLOYEES[index][0]
+        const oldCode = `PEL-MAI-${String(index + 1).padStart(3, '0')}`
+        this.db.run(
+          `UPDATE payroll_employees
+           SET employee_code = ?, department = 'Maid', position = '', updated_at = datetime('now','localtime')
+           WHERE company_id = ? AND employee_code = ?
+             AND NOT EXISTS (SELECT 1 FROM payroll_employees WHERE company_id = ? AND employee_code = ?)`,
+          [newCode, companyId, oldCode, companyId, newCode]
+        )
+      }
+      this.db.run(
+        `UPDATE payroll_employees
+         SET department = 'Maid', position = '', updated_at = datetime('now','localtime')
+         WHERE company_id = ? AND department = 'Pelayanan'`,
+        [companyId]
+      )
       // Paket layanan bawaan ditambahkan per kode, jadi paket baru (mis. Cheki)
       // ikut masuk ke database lama tanpa menimpa paket yang sudah ada.
       for (const [code, name, description, duration, price] of SEED_SERVICES) {
