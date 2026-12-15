@@ -52,22 +52,22 @@ export const SEED_TABLES = [
 ] as const
 
 export const SEED_MAIDS = [
-  ['M001', 'Furina'],
-  ['M002', 'Firefly'],
-  ['M003', 'Astra'],
-  ['M004', 'Kiana']
+  ['M001', 'Furina de Fontaine'],
+  ['M002', 'Kiana Kaslana'],
+  ['M003', 'Astra Yao'],
+  ['M004', 'Ellen Joe']
 ] as const
 
-/** Data karyawan awal: 4 maid (nama karakter Hoyoverse) + staf pengisi kafe lainnya. */
+/** Data karyawan awal: 4 maid (nama lengkap karakter Hoyoverse) + staf pengisi kafe lainnya. */
 export const SEED_EMPLOYEES = [
-  ['MAI-001', 'Furina', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
-  ['MAI-002', 'Firefly', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
-  ['MAI-003', 'Astra', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
-  ['MAI-004', 'Kiana', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
-  ['KAS-001', 'Rina', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
-  ['BAR-001', 'Bima', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
-  ['DAP-001', 'Sari', 'Dapur', '', 'PKWTT', '2025-05-01', 2_700_000, 250_000, 'Mandiri', '001234567807'],
-  ['MAN-001', 'Andi', 'Manajemen', '', 'PKWTT', '2025-01-05', 4_000_000, 500_000, 'BRI', '001234567808']
+  ['MAI-001', 'Furina de Fontaine', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
+  ['MAI-002', 'Kiana Kaslana', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
+  ['MAI-003', 'Astra Yao', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
+  ['MAI-004', 'Ellen Joe', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
+  ['KAS-001', 'Bronya Zaychik', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
+  ['BAR-001', 'Kaeya Alberich', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
+  ['DAP-001', 'Naganohara Yoimiya', 'Dapur', '', 'PKWTT', '2025-05-01', 2_700_000, 250_000, 'Mandiri', '001234567807'],
+  ['MAN-001', 'Jean Gunnhildr', 'Manajemen', '', 'PKWTT', '2025-01-05', 4_000_000, 500_000, 'BRI', '001234567808']
 ] as const
 
 export const SEED_SERVICES = [
@@ -294,6 +294,26 @@ export class Db {
             companyId, oldCode, LEGACY_EXTRA_EMPLOYEES[index], companyId, code
           ]
         )
+      }
+      // Nama seed lama yang masih pendek diganti ke nama lengkap karakter Hoyoverse.
+      const SHORT_TO_FULL_NAMES: Record<string, string> = {
+        Furina: 'Furina de Fontaine',
+        Firefly: 'Kiana Kaslana',
+        Astra: 'Astra Yao',
+        Kiana: 'Ellen Joe',
+        Rina: 'Bronya Zaychik',
+        Bima: 'Kaeya Alberich',
+        Sari: 'Naganohara Yoimiya',
+        Andi: 'Jean Gunnhildr'
+      }
+      for (const [oldName, newName] of Object.entries(SHORT_TO_FULL_NAMES)) {
+        for (const table of ['revenue_maids', 'payroll_employees']) {
+          this.db.run(
+            `UPDATE ${table} SET name = ?, updated_at = datetime('now','localtime')
+             WHERE company_id = ? AND name = ?`,
+            [newName, companyId, oldName]
+          )
+        }
       }
       // Karyawan bawaan ditambahkan per kode; data lama tidak ditimpa.
       for (const [

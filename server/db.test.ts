@@ -155,7 +155,8 @@ describe('Db.bootstrap', () => {
         fixed_allowance: number
       }>
     expect(employeeRows.map((row) => row.name)).toEqual([
-      'Furina', 'Firefly', 'Astra', 'Kiana', 'Rina', 'Bima', 'Sari', 'Andi'
+      'Furina de Fontaine', 'Kiana Kaslana', 'Astra Yao', 'Ellen Joe',
+      'Bronya Zaychik', 'Kaeya Alberich', 'Naganohara Yoimiya', 'Jean Gunnhildr'
     ])
     expect(employeeRows.map((row) => row.employee_code)).toEqual([
       'MAI-001', 'MAI-002', 'MAI-003', 'MAI-004', 'KAS-001', 'BAR-001', 'DAP-001', 'MAN-001'
@@ -251,11 +252,17 @@ describe('Db.bootstrap', () => {
     const employee = db.connection
       .query('SELECT employee_code, name, department, position FROM payroll_employees WHERE employee_code = ?')
       .get('MAI-001') as { employee_code: string; name: string; department: string; position: string }
-    expect(employee).toEqual({ employee_code: 'MAI-001', name: 'Furina', department: 'Maid', position: '' })
+    expect(employee).toEqual({
+      employee_code: 'MAI-001', name: 'Furina de Fontaine', department: 'Maid', position: ''
+    })
     const legacyMaid = db.connection
       .query('SELECT name FROM revenue_maids WHERE maid_code = ?')
       .get('M001') as { name: string }
-    expect(legacyMaid.name).toBe('Furina')
+    expect(legacyMaid.name).toBe('Furina de Fontaine')
+    const astra = db.connection.query('SELECT name FROM revenue_maids WHERE maid_code = ?').get('M003') as {
+      name: string
+    }
+    expect(astra.name).toBe('Astra Yao')
     db.connection.close()
   })
 })
