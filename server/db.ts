@@ -52,21 +52,21 @@ export const SEED_TABLES = [
 ] as const
 
 export const SEED_MAIDS = [
-  ['M001', 'Raiden Shogun'],
+  ['M001', 'Jinhsi'],
   ['M002', 'Kafka'],
   ['M003', 'Astra Yao'],
   ['M004', 'Ellen Joe']
 ] as const
 
-/** Data karyawan awal: 4 maid + staf pengisi kafe, semuanya karakter Genshin/HSR/ZZZ yang familiar. */
+/** Data karyawan awal: perpaduan WuWa, Endfield, HSR, ZZZ, dan satu Genshin. */
 export const SEED_EMPLOYEES = [
-  ['MAI-001', 'Raiden Shogun', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
+  ['MAI-001', 'Jinhsi', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
   ['MAI-002', 'Kafka', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
   ['MAI-003', 'Astra Yao', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
   ['MAI-004', 'Ellen Joe', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
-  ['KAS-001', 'Hu Tao', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
-  ['BAR-001', 'Diluc Ragnvindr', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
-  ['DAP-001', 'Kamisato Ayaka', 'Dapur', '', 'PKWTT', '2025-05-01', 2_700_000, 250_000, 'Mandiri', '001234567807'],
+  ['KAS-001', 'Perlica', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
+  ['BAR-001', 'Xiangli Yao', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
+  ['DAP-001', 'Chen Qianyu', 'Dapur', '', 'PKWTT', '2025-05-01', 2_700_000, 250_000, 'Mandiri', '001234567807'],
   ['MAN-001', 'Zhongli', 'Manajemen', '', 'PKWTT', '2025-01-05', 4_000_000, 500_000, 'BRI', '001234567808']
 ] as const
 
@@ -298,9 +298,10 @@ export class Db {
       // Nama seed lama yang masih pendek diganti ke nama lengkap karakter Hoyoverse.
       // Nama-nama seed dari iterasi sebelumnya diganti langsung ke nama final.
       const LEGACY_TO_CANONICAL_NAMES: Record<string, string> = {
-        Sakura: 'Raiden Shogun',
-        Furina: 'Raiden Shogun',
-        'Furina de Fontaine': 'Raiden Shogun',
+        Sakura: 'Jinhsi',
+        Furina: 'Jinhsi',
+        'Furina de Fontaine': 'Jinhsi',
+        'Raiden Shogun': 'Jinhsi',
         Mochi: 'Kafka',
         Firefly: 'Kafka',
         'Kiana Kaslana': 'Kafka',
@@ -309,13 +310,16 @@ export class Db {
         Astra: 'Astra Yao',
         Hana: 'Ellen Joe',
         Kiana: 'Ellen Joe',
-        Rina: 'Hu Tao',
-        'Bronya Zaychik': 'Hu Tao',
-        'Bronya Rand': 'Hu Tao',
-        Bima: 'Diluc Ragnvindr',
-        'Kaeya Alberich': 'Diluc Ragnvindr',
-        Sari: 'Kamisato Ayaka',
-        'Naganohara Yoimiya': 'Kamisato Ayaka',
+        Rina: 'Perlica',
+        'Bronya Zaychik': 'Perlica',
+        'Bronya Rand': 'Perlica',
+        'Hu Tao': 'Perlica',
+        Bima: 'Xiangli Yao',
+        'Kaeya Alberich': 'Xiangli Yao',
+        'Diluc Ragnvindr': 'Xiangli Yao',
+        Sari: 'Chen Qianyu',
+        'Naganohara Yoimiya': 'Chen Qianyu',
+        'Kamisato Ayaka': 'Chen Qianyu',
         Andi: 'Zhongli',
         'Jean Gunnhildr': 'Zhongli'
       }
