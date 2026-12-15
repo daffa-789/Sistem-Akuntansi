@@ -52,10 +52,10 @@ export const SEED_TABLES = [
 ] as const
 
 export const SEED_MAIDS = [
-  ['M001', 'Sakura', 'Ramah & sigap melayani'],
-  ['M002', 'Mochi', 'Ceria dan komunikatif'],
-  ['M003', 'Yuki', 'Tenang dan teliti'],
-  ['M004', 'Hana', 'Anggun dan sabar']
+  ['M001', 'Sakura'],
+  ['M002', 'Mochi'],
+  ['M003', 'Yuki'],
+  ['M004', 'Hana']
 ] as const
 
 /** Data karyawan awal: hanya maid, namanya sama dengan SEED_MAIDS agar modul pendapatan & penggajian sesuai. */
@@ -218,10 +218,10 @@ export class Db {
         )
       }
       if (count('revenue_maids') === 0) {
-        for (const [code, name, specialty] of SEED_MAIDS) {
+        for (const [code, name] of SEED_MAIDS) {
           this.db.run(
-            'INSERT INTO revenue_maids (company_id, maid_code, name, specialty) VALUES (?, ?, ?, ?)',
-            [companyId, code, name, specialty]
+            'INSERT INTO revenue_maids (company_id, maid_code, name) VALUES (?, ?, ?)',
+            [companyId, code, name]
           )
         }
       }

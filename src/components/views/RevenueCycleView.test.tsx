@@ -262,6 +262,8 @@ describe('RevenueCycleView', () => {
     expect(optionTexts.some((text) => text.includes('Sakura'))).toBe(true)
     expect(optionTexts.some((text) => text.includes('Yuki'))).toBe(true)
     expect(optionTexts.some((text) => text.includes('Mochi'))).toBe(false)
+    // Sifat/keahlian maid tidak ditampilkan di pilihan.
+    expect(optionTexts.some((text) => text.includes('Ramah'))).toBe(false)
 
     // Pilih Meja 1; tanpa maid tombol simpan tetap nonaktif.
     const tablePick = Array.from(container.querySelectorAll('.table-pick')).find((el) =>
@@ -305,6 +307,7 @@ describe('RevenueCycleView', () => {
     expect(cards).toHaveLength(3)
     expect(cards.find((card) => card.text.includes('Sakura'))?.pill).toBe('Siap')
     expect(cards.find((card) => card.text.includes('Sakura'))?.className).toContain('is-done')
+    expect(cards.some((card) => card.text.includes('Ramah'))).toBe(false)
     expect(cards.find((card) => card.text.includes('Mochi'))?.pill).toBe('Ditugaskan')
     expect(cards.find((card) => card.text.includes('Mochi'))?.className).toContain('is-assigned')
     expect(cards.find((card) => card.text.includes('Yuki'))?.pill).toBe('Siap')

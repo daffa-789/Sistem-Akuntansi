@@ -57,7 +57,6 @@
   let cart = $state([])
   let orderType = $state('DINE_IN')
   let paymentMethod = $state('TUNAI')
-  let notes = $state('')
   let privateService = $state(false)
   let serviceId = $state(null)
   let tableId = $state(null)
@@ -222,7 +221,6 @@
 
   function resetForm() {
     cart = []
-    notes = ''
     orderType = 'DINE_IN'
     paymentMethod = 'TUNAI'
     privateService = false
@@ -259,7 +257,6 @@
         body: {
           order_type: orderType,
           payment_method: paymentMethod,
-          notes: notes.trim(),
           items: cart.map((line) => ({ menu_item_id: line.menu_item_id, qty: line.qty })),
           private_service: privateService,
           service_id: privateService ? serviceId : null,
@@ -801,7 +798,7 @@
                 >
                   <option value="">Pilih maid yang siap…</option>
                   {#each availableMaids as maid (maid.id)}
-                    <option value={maid.id}>{maid.name} ({maid.maid_code}) · {maid.specialty}</option>
+                    <option value={maid.id}>{maid.name} ({maid.maid_code})</option>
                   {/each}
                 </select>
               </label>
@@ -834,11 +831,6 @@
             </div>
           {/if}
         </div>
-
-        <label class="cycle-field cart-notes">
-          <span>Catatan (opsional)</span>
-          <input class="input" placeholder="Mis. tanpa es, ulang tahun…" bind:value={notes} />
-        </label>
 
         <div class="cart-summary">
           <div><span>Subtotal menu</span><b>{money(cartSubtotal)}</b></div>
@@ -926,7 +918,7 @@
           <Button variant="secondary" small onclick={() => (tableModal = { table_code: '', name: '', capacity: 2 })}>
             <Icon name="Plus" size={14} /> Tambah meja
           </Button>
-          <Button variant="secondary" small onclick={() => (maidModal = { maid_code: '', name: '', specialty: '' })}>
+          <Button variant="secondary" small onclick={() => (maidModal = { maid_code: '', name: '' })}>
             <Icon name="Plus" size={14} /> Tambah maid
           </Button>
         {/if}
@@ -976,7 +968,7 @@
               <span class="maid-avatar">{maid.name.slice(0, 1)}</span>
               <div class="maid-copy">
                 <strong>{maid.name}</strong>
-                <small>{maid.maid_code} · {maid.specialty}</small>
+                <small>{maid.maid_code}</small>
                 {#if maid.current_order}
                   <small class="maid-order">Pesanan {maid.current_order.order_no} · {maid.current_order.status === 'DILAYANI' ? 'sedang melayani' : 'menunggu masuk'}</small>
                 {/if}
@@ -1251,7 +1243,6 @@
     <div class="cycle-form-grid">
       <label class="cycle-field"><span>Kode maid</span><input class="input" placeholder="M005" bind:value={maidModal.maid_code} /></label>
       <label class="cycle-field"><span>Nama maid</span><input class="input" placeholder="Aoi" bind:value={maidModal.name} /></label>
-      <label class="cycle-field cycle-field-wide"><span>Keahlian / catatan</span><input class="input" bind:value={maidModal.specialty} /></label>
     </div>
     <div class="modal-actions">
       <Button variant="secondary" onclick={() => (maidModal = null)}>Batal</Button>
