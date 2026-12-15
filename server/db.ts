@@ -53,7 +53,7 @@ export const SEED_TABLES = [
 
 export const SEED_MAIDS = [
   ['M001', 'Furina de Fontaine'],
-  ['M002', 'Kiana Kaslana'],
+  ['M002', 'Ruan Mei'],
   ['M003', 'Astra Yao'],
   ['M004', 'Ellen Joe']
 ] as const
@@ -61,10 +61,10 @@ export const SEED_MAIDS = [
 /** Data karyawan awal: 4 maid (nama lengkap karakter Hoyoverse) + staf pengisi kafe lainnya. */
 export const SEED_EMPLOYEES = [
   ['MAI-001', 'Furina de Fontaine', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
-  ['MAI-002', 'Kiana Kaslana', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
+  ['MAI-002', 'Ruan Mei', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
   ['MAI-003', 'Astra Yao', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
   ['MAI-004', 'Ellen Joe', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
-  ['KAS-001', 'Bronya Zaychik', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
+  ['KAS-001', 'Bronya Rand', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
   ['BAR-001', 'Kaeya Alberich', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
   ['DAP-001', 'Naganohara Yoimiya', 'Dapur', '', 'PKWTT', '2025-05-01', 2_700_000, 250_000, 'Mandiri', '001234567807'],
   ['MAN-001', 'Jean Gunnhildr', 'Manajemen', '', 'PKWTT', '2025-01-05', 4_000_000, 500_000, 'BRI', '001234567808']
@@ -301,6 +301,8 @@ export class Db {
         Firefly: 'Kiana Kaslana',
         Astra: 'Astra Yao',
         Kiana: 'Ellen Joe',
+        'Kiana Kaslana': 'Ruan Mei',
+        'Bronya Zaychik': 'Bronya Rand',
         Rina: 'Bronya Zaychik',
         Bima: 'Kaeya Alberich',
         Sari: 'Naganohara Yoimiya',

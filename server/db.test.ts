@@ -155,8 +155,8 @@ describe('Db.bootstrap', () => {
         fixed_allowance: number
       }>
     expect(employeeRows.map((row) => row.name)).toEqual([
-      'Furina de Fontaine', 'Kiana Kaslana', 'Astra Yao', 'Ellen Joe',
-      'Bronya Zaychik', 'Kaeya Alberich', 'Naganohara Yoimiya', 'Jean Gunnhildr'
+      'Furina de Fontaine', 'Ruan Mei', 'Astra Yao', 'Ellen Joe',
+      'Bronya Rand', 'Kaeya Alberich', 'Naganohara Yoimiya', 'Jean Gunnhildr'
     ])
     expect(employeeRows.map((row) => row.employee_code)).toEqual([
       'MAI-001', 'MAI-002', 'MAI-003', 'MAI-004', 'KAS-001', 'BAR-001', 'DAP-001', 'MAN-001'
