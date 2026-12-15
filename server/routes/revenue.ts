@@ -230,6 +230,15 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       .get(companyId, maidId, excludeOrderId) as AnyRow | null
   }
 
+  /** Status maid mengikuti transisi pesanan: SIAP -> DITUGASKAN -> DILAYANI -> SIAP. */
+  function setMaidStatus(maidId: number, status: string): void {
+    db.run(
+      `UPDATE revenue_maids SET status = ?, updated_at = datetime('now','localtime')
+       WHERE id = ? AND company_id = ?`,
+      [status, maidId, companyId]
+    )
+  }
+
   function addEvent(orderId: number, event: string, ctx: Ctx, note: string | null): void {
     const actor = actorOf(ctx)
     db.run(
@@ -366,11 +375,11 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         .query('SELECT * FROM revenue_maids WHERE company_id = ? ORDER BY maid_code')
         .all(companyId) as AnyRow[]
       return Response.json({
-        maids: rows.map((maid) => {
-          const active = activeOrderForMaid(maid.id)
-          const status = active ? String(active.status) : 'SIAP'
-          return { ...maid, status, current_order: active }
-        })
+        maids: rows.map((maid) => ({
+          ...maid,
+          status: String(maid.status || 'SIAP'),
+          current_order: activeOrderForMaid(maid.id)
+        }))
       })
     }],
 
@@ -450,6 +459,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       }
       let service: AnyRow | null = null
       let table: AnyRow | null = null
+      let maid: AnyRow | null = null
       let servicePrice = 0
       if (privateService) {
         const serviceId = Number(body.service_id)
@@ -467,6 +477,16 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         const occupied = activeOrderForTable(table.id)
         if (occupied) {
           throw AppError.badRequest(`Meja privasi ${table.name} sedang digunakan (${occupied.order_no}).`)
+        }
+        const maidId = Number(body.maid_id)
+        if (!Number.isInteger(maidId) || maidId <= 0) {
+          throw AppError.badRequest('Pilih maid yang akan menemani layanan privat.')
+        }
+        maid = maidOf(maidId)
+        if (Number(maid.is_active) !== 1) throw AppError.badRequest('Maid sedang tidak aktif.')
+        const busyMaid = activeOrderForMaid(maid.id)
+        if (busyMaid) {
+          throw AppError.badRequest(`Maid ${maid.name} sedang bertugas di ${busyMaid.order_no}.`)
         }
         servicePrice = roundMoney(Number(service.price))
       }
@@ -502,16 +522,38 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
           'DIBUAT',
           ctx,
           privateService && table && service
-            ? `Pesanan kasir dibuat · ${service.name} · ${table.name} (meja privasi ter-check)`
+            ? `Pesanan kasir dibuat · ${service.name} · ${table.name}${maid ? ` · Maid ${maid.name}` : ''} (meja privasi ter-check)`
             : 'Pesanan kasir dibuat'
         )
         audit(ctx, 'REVENUE_ORDER', orderId, 'CREATED', { orderNo, total, privateService })
+        if (maid) {
+          db.run(
+            `UPDATE revenue_orders SET maid_id = ?, status = 'DITUGASKAN', maid_assigned_at = ?,
+             updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
+            [maid.id, localTimestamp(), orderId, companyId]
+          )
+          setMaidStatus(maid.id, 'DITUGASKAN')
+          addEvent(orderId, 'MAID_DITUGASKAN', ctx, `Maid ${maid.name} (${maid.maid_code}) ditugaskan saat pesanan dibuat`)
+          audit(ctx, 'REVENUE_ORDER', orderId, 'MAID_ASSIGNED', { orderNo, maid: maid.name })
+        }
       })
-      return Response.json({ id: orderId, order_no: orderNo, total, status: 'MENUNGGU', private_service: privateService }, { status: 201 })
+      return Response.json(
+        {
+          id: orderId,
+          order_no: orderNo,
+          total,
+          status: maid ? 'DITUGASKAN' : 'MENUNGGU',
+          private_service: privateService,
+          maid_name: maid?.name ?? null
+        },
+        { status: 201 }
+      )
     }],
 
     ['POST', '/api/revenue/orders/:id/assign-maid', async (ctx) => {
       assertRole(ctx, ['ADMIN', 'KASIR'], 'Penugasan maid dilakukan oleh kasir.')
+      // Body dibaca sebelum validasi supaya cek status dan penulisan tidak terpisah oleh await.
+      const body = await readJson(ctx.req)
       const order = orderOf(intParam(ctx, 'id'))
       if (Number(order.private_service) !== 1) {
         throw AppError.badRequest('Pesanan ini tidak memakai layanan maid privat.')
@@ -523,7 +565,6 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
             : 'Pesanan tidak dapat ditugaskan maid pada status ini.'
         )
       }
-      const body = await readJson(ctx.req)
       const maidId = Number(body.maid_id)
       if (!Number.isInteger(maidId) || maidId <= 0) throw AppError.badRequest('Pilih maid yang akan ditugaskan.')
       const maid = maidOf(maidId)
@@ -537,6 +578,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
            updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
           [maid.id, localTimestamp(), order.id, companyId]
         )
+        setMaidStatus(maid.id, 'DITUGASKAN')
         addEvent(order.id, 'MAID_DITUGASKAN', ctx, `Maid ${maid.name} (${maid.maid_code}) ditugaskan`)
         audit(ctx, 'REVENUE_ORDER', order.id, 'MAID_ASSIGNED', { orderNo: order.order_no, maid: maid.name })
       })
@@ -561,6 +603,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
            updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
           [startedAt, order.id, companyId]
         )
+        setMaidStatus(maid.id, 'DILAYANI')
         addEvent(order.id, 'MAID_MASUK', ctx, `Maid ${maid.name} dikonfirmasi masuk melayani pelanggan`)
         audit(ctx, 'REVENUE_ORDER', order.id, 'MAID_CONFIRMED', { orderNo: order.order_no, maid: maid.name })
       })
@@ -588,6 +631,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
            updated_at = datetime('now','localtime') WHERE id = ? AND company_id = ?`,
           [endedAt, order.id, companyId]
         )
+        if (order.maid_id) setMaidStatus(Number(order.maid_id), 'SIAP')
         addEvent(
           order.id,
           'LAYANAN_SELESAI',
@@ -606,6 +650,9 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
 
     ['POST', '/api/revenue/orders/:id/pay', async (ctx) => {
       assertRole(ctx, ['ADMIN', 'KASIR'], 'Pembayaran pesanan dilakukan oleh kasir.')
+      // Body dibaca lebih dulu: tanpa await setelah cek status, dua permintaan bayar
+      // bersamaan tidak bisa sama-sama lolos dan memposting jurnal ganda.
+      const body = await readJson(ctx.req)
       const order = orderOf(intParam(ctx, 'id'))
       if (order.status === 'DIBAYAR') throw AppError.badRequest('Pesanan ini sudah dibayar.')
       if (order.status === 'DIBATALKAN') throw AppError.badRequest('Pesanan yang dibatalkan tidak dapat dibayar.')
@@ -616,7 +663,6 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         throw AppError.badRequest('Pesanan belum dapat dibayar.')
       }
 
-      const body = await readJson(ctx.req)
       const paymentMethod = strField(body, 'payment_method') || String(order.payment_method)
       if (!PAYMENT_METHODS.includes(paymentMethod as any)) throw AppError.badRequest('Metode pembayaran tidak dikenal.')
       const paymentDate = strField(body, 'payment_date') || String(order.order_date)
@@ -691,7 +737,15 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         addEvent(order.id, 'DIBAYAR', ctx, `Faktur ${invoiceNo} · ${PAYMENT_LABEL[paymentMethod] || paymentMethod} · jurnal diposting`)
         audit(ctx, 'REVENUE_ORDER', order.id, 'PAID', { orderNo: order.order_no, invoiceNo, total, journalId })
       })
-      return Response.json({ ok: true, status: 'DIBAYAR', invoice_no: invoiceNo, journal_id: journalId, total, payment_method: paymentMethod })
+      return Response.json({
+        ok: true,
+        status: 'DIBAYAR',
+        invoice_no: invoiceNo,
+        journal_id: journalId,
+        total,
+        payment_method: paymentMethod,
+        order: enrichOrder(orderOf(order.id))
+      })
     }],
 
     ['POST', '/api/revenue/orders/:id/cancel', (ctx) => {
@@ -706,6 +760,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
            WHERE id = ? AND company_id = ?`,
           [order.id, companyId]
         )
+        if (order.maid_id) setMaidStatus(Number(order.maid_id), 'SIAP')
         addEvent(order.id, 'DIBATALKAN', ctx, 'Pesanan dibatalkan — meja privasi dan maid otomatis dilepas')
         audit(ctx, 'REVENUE_ORDER', order.id, 'CANCELLED', { orderNo: order.order_no })
       })

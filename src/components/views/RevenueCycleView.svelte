@@ -3,7 +3,7 @@
   import Button from '../../lib/ui/Button.svelte'
   import Modal from '../../lib/ui/Modal.svelte'
   import Icon from '../../lib/Icon.svelte'
-  import { money, dateText, todayISO } from '../../lib/format.js'
+  import { money, dateText, todayISO, terbilang } from '../../lib/format.js'
   import { request } from '../../api.js'
 
   let { notify = () => {}, user, view = 'kasir', onViewChange = () => {} } = $props()
@@ -11,6 +11,13 @@
   const CATEGORY_LABEL = { SALTBREAD: 'Saltbread', MINUMAN: 'Minuman' }
   const ORDER_TYPE_LABEL = { DINE_IN: 'Makan di tempat', TAKE_AWAY: 'Bawa pulang' }
   const PAYMENT_LABEL = { TUNAI: 'Tunai', QRIS: 'QRIS', DEBIT: 'Kartu debit' }
+  const MAID_STATUS_META = {
+    SIAP: { label: 'Siap', tone: 'done' },
+    DITUGASKAN: { label: 'Ditugaskan', tone: 'assigned' },
+    DILAYANI: { label: 'Sedang melayani', tone: 'served' }
+  }
+  // Data lama/API tanpa kolom status dianggap siap agar pilihan maid tetap aman.
+  const maidStatus = (maid) => String(maid?.status || 'SIAP')
   const STATUS_META = {
     MENUNGGU: { label: 'Menunggu', tone: 'wait' },
     DITUGASKAN: { label: 'Maid ditugaskan', tone: 'assigned' },
@@ -54,6 +61,7 @@
   let privateService = $state(false)
   let serviceId = $state(null)
   let tableId = $state(null)
+  let privateMaidId = $state(null)
   let categoryFilter = $state('SEMUA')
   let search = $state('')
 
@@ -64,6 +72,7 @@
 
   // Modal
   let detail = $state(null)
+  let receipt = $state(null)
   let menuModal = $state(null)
   let tableModal = $state(null)
   let maidModal = $state(null)
@@ -86,7 +95,7 @@
   const cartQty = $derived(new Map(cart.map((line) => [line.menu_item_id, line.qty])))
   const qtyOf = (menuItemId) => cartQty.get(menuItemId) || 0
   const canSubmit = $derived(
-    cart.length > 0 && !busy && (!privateService || Boolean(selectedService && tableId))
+    cart.length > 0 && !busy && (!privateService || Boolean(selectedService && tableId && privateMaidId))
   )
   const activeOrders = $derived(
     orders.filter((order) => ['MENUNGGU', 'DITUGASKAN', 'DILAYANI', 'SELESAI'].includes(order.status))
@@ -95,9 +104,11 @@
     orders.filter((order) => orderFilter === 'SEMUA' || order.status === orderFilter)
   )
   const availableTables = $derived(tables.filter((table) => Number(table.is_active) === 1))
-  const availableMaids = $derived(maids.filter((maid) => Number(maid.is_active) === 1 && maid.status === 'SIAP'))
+  const availableMaids = $derived(
+    maids.filter((maid) => Number(maid.is_active) === 1 && maidStatus(maid) === 'SIAP')
+  )
   const occupiedTables = $derived(tables.filter((table) => table.occupied).length)
-  const readyMaids = $derived(maids.filter((maid) => maid.status === 'SIAP').length)
+  const readyMaids = $derived(maids.filter((maid) => maidStatus(maid) === 'SIAP').length)
   const todayRevenue = $derived(
     orders
       .filter((order) => order.status === 'DIBAYAR' && String(order.paid_at || '').slice(0, 10) === today)
@@ -107,6 +118,11 @@
 
   onMount(() => {
     load()
+  })
+
+  $effect(() => {
+    document.body.classList.toggle('receipt-print', Boolean(receipt))
+    return () => document.body.classList.remove('receipt-print')
   })
 
   async function load(silent = false) {
@@ -128,6 +144,12 @@
       if (tableId) {
         const picked = tables.find((table) => table.id === tableId)
         if (!picked || picked.occupied) tableId = null
+      }
+      if (privateMaidId) {
+        const pickedMaid = maids.find((maid) => maid.id === privateMaidId)
+        if (!pickedMaid || Number(pickedMaid.is_active) !== 1 || maidStatus(pickedMaid) !== 'SIAP') {
+          privateMaidId = null
+        }
       }
       pageError = ''
     } catch (error) {
@@ -171,6 +193,7 @@
       privateService = false
       serviceId = null
       tableId = null
+      privateMaidId = null
     }
   }
 
@@ -181,6 +204,7 @@
       if (!serviceId && services.length) serviceId = services[0].id
     } else {
       tableId = null
+      privateMaidId = null
     }
   }
 
@@ -200,6 +224,7 @@
     privateService = false
     serviceId = null
     tableId = null
+    privateMaidId = null
   }
 
   async function submitOrder() {
@@ -219,6 +244,10 @@
       notify('Pilih meja privasi yang tersedia.', true)
       return
     }
+    if (privateService && !privateMaidId) {
+      notify('Pilih maid yang akan menemani layanan privat.', true)
+      return
+    }
     busy = true
     try {
       const payload = await request('/api/revenue/orders', {
@@ -230,12 +259,15 @@
           items: cart.map((line) => ({ menu_item_id: line.menu_item_id, qty: line.qty })),
           private_service: privateService,
           service_id: privateService ? serviceId : null,
-          privacy_table_id: privateService ? tableId : null
+          privacy_table_id: privateService ? tableId : null,
+          maid_id: privateService ? privateMaidId : null
         }
       })
       notify(
         `Pesanan ${payload.order_no} tersimpan (${money(payload.total)}).${
-          privateService ? ' Meja privasi ter-check dan menunggu penugasan maid.' : ''
+          privateService
+            ? ` Meja privasi ter-check dan maid ${payload.maid_name || 'siap'} langsung ditugaskan — konfirmasi saat maid masuk melayani.`
+            : ''
         }`
       )
       resetForm()
@@ -248,7 +280,7 @@
   }
 
   async function act(path, body, okMessage) {
-    if (busy) return
+    if (busy) return null
     busy = true
     try {
       const result = await request(path, { method: 'POST', body })
@@ -258,8 +290,10 @@
           : okMessage
       )
       await load(true)
+      return result
     } catch (error) {
       notify(error?.message || 'Aksi tidak dapat diproses.', true)
+      return null
     } finally {
       busy = false
     }
@@ -286,9 +320,25 @@
     )
   }
 
-  function payOrder(order) {
+  async function payOrder(order) {
     const method = payPicks[order.id] || order.payment_method
-    act(`/api/revenue/orders/${order.id}/pay`, { payment_method: method }, `Pembayaran ${order.order_no} diterima.`)
+    const result = await act(
+      `/api/revenue/orders/${order.id}/pay`,
+      { payment_method: method },
+      `Pembayaran ${order.order_no} diterima.`
+    )
+    if (result?.invoice_no) {
+      receipt = result.order || {
+        ...order,
+        invoice_no: result.invoice_no,
+        payment_method: result.payment_method || method
+      }
+    }
+  }
+
+  function receiptFromDetail() {
+    receipt = detail
+    detail = null
   }
 
   async function cancelOrder(order) {
@@ -422,8 +472,8 @@
           <select
             class="input"
             aria-label={`Pilih maid untuk ${order.order_no}`}
-            value={maidPicks[order.id] || ''}
-            onchange={(event) => (maidPicks = { ...maidPicks, [order.id]: event.currentTarget.value })}
+            value={maidPicks[order.id] ?? ''}
+            onchange={(event) => (maidPicks = { ...maidPicks, [order.id]: Number(event.currentTarget.value) || null })}
           >
             <option value="">Pilih maid…</option>
             {#each availableMaids as maid (maid.id)}
@@ -442,6 +492,9 @@
         <Button small disabled={busy} onclick={() => completeService(order)}>
           <Icon name="Check" size={14} /> Selesaikan Layanan
         </Button>
+        <p class="order-hint">
+          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck dan maid kembali siap.
+        </p>
       {:else if order.status === 'SELESAI' || (order.status === 'MENUNGGU' && !order.private_service)}
         <div class="inline-field">
           <select
@@ -455,9 +508,14 @@
             {/each}
           </select>
           <Button small disabled={busy} onclick={() => payOrder(order)}>
-            <Icon name="Receipt" size={14} /> Bayar &amp; Faktur
+            <Icon name="Receipt" size={14} /> Bayar &amp; Cetak Kwitansi
           </Button>
         </div>
+      {/if}
+      {#if order.status === 'DIBAYAR'}
+        <Button variant="secondary" small onclick={() => (receipt = order)}>
+          <Icon name="Printer" size={14} /> Cetak kwitansi
+        </Button>
       {/if}
       {#if ['MENUNGGU', 'DITUGASKAN'].includes(order.status)}
         <Button variant="ghost" small disabled={busy} onclick={() => cancelOrder(order)}>Batalkan</Button>
@@ -683,6 +741,24 @@
                   {/each}
                 </select>
               </label>
+              <label class="cycle-field">
+                <span>Pilih maid</span>
+                <select
+                  class="input"
+                  value={privateMaidId ?? ''}
+                  onchange={(event) => (privateMaidId = Number(event.currentTarget.value) || null)}
+                >
+                  <option value="">Pilih maid yang siap…</option>
+                  {#each availableMaids as maid (maid.id)}
+                    <option value={maid.id}>{maid.name} ({maid.maid_code}) · {maid.specialty}</option>
+                  {/each}
+                </select>
+              </label>
+              {#if !availableMaids.length}
+                <p class="private-note">
+                  <Icon name="Info" size={13} /> Belum ada maid berstatus siap — selesaikan layanan aktif atau batalkan pesanan terlebih dahulu.
+                </p>
+              {/if}
               <div class="cycle-field">
                 <span>Pilih meja privasi</span>
                 <div class="table-picks">
@@ -843,6 +919,8 @@
         </div>
         <div class="maid-grid">
           {#each maids as maid (maid.id)}
+            {@const status = maidStatus(maid)}
+            {@const meta = MAID_STATUS_META[status] || { label: status, tone: 'assigned' }}
             <article class="maid-card">
               <span class="maid-avatar">{maid.name.slice(0, 1)}</span>
               <div class="maid-copy">
@@ -852,9 +930,7 @@
                   <small class="maid-order">Pesanan {maid.current_order.order_no} · {maid.current_order.status === 'DILAYANI' ? 'sedang melayani' : 'menunggu masuk'}</small>
                 {/if}
               </div>
-              <span class={`status-pill ${maid.status === 'SIAP' ? 'is-done' : maid.status === 'DILAYANI' ? 'is-served' : 'is-assigned'}`}>
-                {maid.status === 'SIAP' ? 'Siap' : maid.status === 'DILAYANI' ? 'Sedang melayani' : 'Ditugaskan'}
-              </span>
+              <span class={`status-pill is-${meta.tone}`}>{meta.label}</span>
             </article>
           {/each}
         </div>
@@ -923,6 +999,12 @@
 
 {#if detail}
   <Modal title={`Detail ${detail.order_no}`} onClose={() => (detail = null)} maxWidth="720px">
+    {#snippet footer()}
+      <Button variant="secondary" onclick={() => (detail = null)}>Tutup</Button>
+      {#if detail.invoice_no}
+        <Button onclick={receiptFromDetail}><Icon name="Printer" size={15} /> Cetak kwitansi</Button>
+      {/if}
+    {/snippet}
     <div class="detail-grid">
       <div><span>Jenis pesanan</span><strong>{ORDER_TYPE_LABEL[detail.order_type] || detail.order_type}</strong></div>
       <div><span>Status</span><strong>{STATUS_META[detail.status]?.label || detail.status_label}</strong></div>
@@ -961,6 +1043,93 @@
         {/each}
       </ol>
     {/if}
+  </Modal>
+{/if}
+
+{#if receipt}
+  <Modal
+    title={`Kwitansi ${receipt.invoice_no || receipt.order_no}`}
+    className="receipt-modal"
+    onClose={() => (receipt = null)}
+    maxWidth="480px"
+  >
+    {#snippet footer()}
+      <Button variant="secondary" onclick={() => (receipt = null)}>Tutup</Button>
+      <Button onclick={() => window.print()}><Icon name="Printer" size={15} /> Cetak</Button>
+    {/snippet}
+    <article class="receipt-paper">
+      <header class="receipt-head">
+        <div>
+          <strong>Flaekis SIA</strong>
+          <small>Flakies Kediri · Kasir &amp; Buku Besar</small>
+        </div>
+        <div class="receipt-title">
+          <strong>KWITANSI</strong>
+          <span>{receipt.invoice_no || '—'}</span>
+        </div>
+      </header>
+
+      <dl class="receipt-facts">
+        <div><dt>No. faktur</dt><dd>{receipt.invoice_no || '—'}</dd></div>
+        <div>
+          <dt>Tanggal</dt>
+          <dd>{dateText(receipt.paid_at || receipt.order_date)}{receipt.paid_at ? ` · ${timeText(receipt.paid_at)}` : ''}</dd>
+        </div>
+        <div><dt>Metode bayar</dt><dd>{PAYMENT_LABEL[receipt.payment_method] || receipt.payment_label || receipt.payment_method || '—'}</dd></div>
+        <div><dt>Jenis pesanan</dt><dd>{ORDER_TYPE_LABEL[receipt.order_type] || receipt.order_type || '—'}</dd></div>
+        <div><dt>No. pesanan</dt><dd>{receipt.order_no}</dd></div>
+      </dl>
+
+      <table class="receipt-items">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th class="num">Qty</th>
+            <th class="num">Harga</th>
+            <th class="num">Jumlah</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each receipt.items || [] as item (item.id)}
+            <tr>
+              <td>{item.description}</td>
+              <td class="num">{item.qty}</td>
+              <td class="num">{money(item.unit_price)}</td>
+              <td class="num">{money(item.line_total)}</td>
+            </tr>
+          {/each}
+          {#if receipt.private_service}
+            <tr class="receipt-service">
+              <td colspan="3">
+                <strong>{receipt.service_name || 'Layanan maid privat'}</strong>
+                <small>{receipt.table_name || '—'}{receipt.maid_name ? ` · Maid ${receipt.maid_name}` : ''}</small>
+              </td>
+              <td class="num">{money(receipt.service_price)}</td>
+            </tr>
+          {/if}
+        </tbody>
+      </table>
+
+      <div class="receipt-totals">
+        <div><span>Subtotal menu</span><b>{money(receipt.subtotal_menu)}</b></div>
+        {#if receipt.private_service}
+          <div><span>Layanan maid privat</span><b>{money(receipt.service_price)}</b></div>
+        {/if}
+        <div class="receipt-grand"><span>Total bayar</span><strong>{money(receipt.total)}</strong></div>
+      </div>
+      <p class="receipt-words">Terbilang: <strong>{terbilang(receipt.total)}</strong></p>
+
+      <section class="receipt-ack">
+        <p>
+          <strong>Tanda terima.</strong> Barang dan layanan di atas telah diterima oleh pelanggan dengan baik.
+          Terima kasih telah berkunjung ke Flakies Kediri.
+        </p>
+        <div class="receipt-sign">
+          <div><span>Kasir</span><strong>{user?.name || 'Kasir'}</strong></div>
+          <div><span>Pelanggan</span><strong>&nbsp;</strong></div>
+        </div>
+      </section>
+    </article>
   </Modal>
 {/if}
 

@@ -112,6 +112,7 @@ describe('data induk kasir', () => {
     expect(menu[0].photo_url).toContain('/menu/')
     expect(table).toHaveLength(4)
     expect(table.every((row) => row.occupied === false)).toBe(true)
+    expect(table.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
     expect(maid).toHaveLength(4)
     expect(maid.every((row) => row.status === 'SIAP')).toBe(true)
     expect(service).toHaveLength(3)
@@ -157,6 +158,9 @@ describe('pesanan reguler', () => {
     expect(paid.status).toBe(200)
     expect(paid.payload.status).toBe('DIBAYAR')
     expect(paid.payload.invoice_no).toContain('FJ-')
+    expect(paid.payload.order.invoice_no).toBe(paid.payload.invoice_no)
+    expect(paid.payload.order.status).toBe('DIBAYAR')
+    expect(paid.payload.order.items).toHaveLength(2)
 
     const lines = journalLines(paid.payload.journal_id)
     expect(lines).toHaveLength(2)
@@ -170,29 +174,64 @@ describe('pesanan reguler', () => {
       'sedikitnya satu item menu'
     )
   })
+
+  it('hanya memposting satu jurnal saat dua permintaan bayar datang bersamaan', async () => {
+    const menu = await menuItems()
+    const created = await api('POST', '/api/revenue/orders', {
+      items: [{ menu_item_id: menu[0].id, qty: 1 }],
+      payment_method: 'TUNAI'
+    })
+    const results = await Promise.all([
+      api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {}),
+      api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {})
+    ])
+    expect(results.map((result) => result.status).sort()).toEqual([200, 422])
+    const journals = app.db.connection
+      .query("SELECT COUNT(*) AS c FROM journal_entries WHERE source = 'REVENUE'")
+      .get() as { c: number }
+    expect(journals.c).toBe(1)
+  })
 })
 
 describe('layanan maid privat', () => {
-  it('mencheck meja privasi, menugaskan maid, mengonfirmasi masuk, menyelesaikan layanan, lalu membebaskan meja', async () => {
+  it('mewajibkan maid saat membuat pesanan privat, menugaskan otomatis, lalu mengembalikan maid ke SIAP saat layanan selesai', async () => {
     const [menu, table, maid, service] = [
       await menuItems(),
       await tables(),
       await maids(),
       await services()
     ]
+
+    // Pesanan privat wajib menyertakan maid sejak dibuat.
+    expectBadRequest(
+      await api('POST', '/api/revenue/orders', {
+        items: [{ menu_item_id: menu[0].id, qty: 1 }],
+        payment_method: 'QRIS',
+        private_service: true,
+        service_id: service[1].id,
+        privacy_table_id: table[0].id
+      }),
+      'Pilih maid yang akan menemani layanan privat.'
+    )
+
     const created = await api('POST', '/api/revenue/orders', {
       items: [{ menu_item_id: menu[0].id, qty: 1 }],
       payment_method: 'QRIS',
       private_service: true,
       service_id: service[1].id,
-      privacy_table_id: table[0].id
+      privacy_table_id: table[0].id,
+      maid_id: maid[0].id
     })
     expect(created.status).toBe(201)
     expect(created.payload.private_service).toBe(true)
+    expect(created.payload.status).toBe('DITUGASKAN')
+    expect(created.payload.maid_name).toBe(maid[0].name)
 
-    // Meja privasi ter-check selama pesanan masih aktif.
+    // Meja privasi ter-check dan maid langsung ditugaskan dalam transaksi yang sama.
     const occupied = (await tables()).find((row) => row.id === table[0].id)
     expect(occupied.occupied).toBe(true)
+    expect(occupied.current_order?.status).toBe('DITUGASKAN')
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DITUGASKAN')
 
     // Meja yang sama tidak bisa dipakai pesanan lain.
     expectBadRequest(
@@ -200,9 +239,22 @@ describe('layanan maid privat', () => {
         items: [{ menu_item_id: menu[0].id, qty: 1 }],
         private_service: true,
         service_id: service[0].id,
-        privacy_table_id: table[0].id
+        privacy_table_id: table[0].id,
+        maid_id: maid[1].id
       }),
       'sedang digunakan'
+    )
+
+    // Maid yang sama tidak bisa ditugaskan ke pesanan lain selama masih aktif.
+    expectBadRequest(
+      await api('POST', '/api/revenue/orders', {
+        items: [{ menu_item_id: menu[0].id, qty: 1 }],
+        private_service: true,
+        service_id: service[0].id,
+        privacy_table_id: table[1].id,
+        maid_id: maid[0].id
+      }),
+      'sedang bertugas'
     )
 
     // Layanan privat tidak boleh dibayar sebelum selesai.
@@ -211,26 +263,36 @@ describe('layanan maid privat', () => {
       'harus selesai sebelum pesanan dibayar'
     )
 
-    const assigned = await api('POST', `/api/revenue/orders/${created.payload.id}/assign-maid`, {
-      maid_id: maid[0].id
-    })
-    expect(assigned.payload.status).toBe('DITUGASKAN')
-    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DITUGASKAN')
-
+    // Konfirmasi maid masuk -> pesanan dan maid sama-sama DILAYANI.
     const confirmed = await api('POST', `/api/revenue/orders/${created.payload.id}/confirm-maid`)
     expect(confirmed.payload.status).toBe('DILAYANI')
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DILAYANI')
 
     const completed = await api('POST', `/api/revenue/orders/${created.payload.id}/complete-service`)
     expect(completed.payload.status).toBe('SELESAI')
     expect(completed.payload.table_released).toBe(true)
 
-    // Meja privasi otomatis ter-uncheck setelah layanan selesai.
+    // Meja privasi otomatis ter-uncheck dan maid kembali SIAP setelah layanan selesai.
     const released = (await tables()).find((row) => row.id === table[0].id)
     expect(released.occupied).toBe(false)
     expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('SIAP')
 
     const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {})
     expect(paid.payload.status).toBe('DIBAYAR')
+    expect(paid.payload.invoice_no).toContain('FJ-')
+    // Respons pembayaran membawa data pesanan lengkap untuk kwitansi.
+    expect(paid.payload.order).toMatchObject({
+      id: created.payload.id,
+      status: 'DIBAYAR',
+      invoice_no: paid.payload.invoice_no,
+      payment_method: 'QRIS',
+      table_name: 'Meja 1',
+      maid_name: maid[0].name,
+      service_name: service[1].name
+    })
+    expect(paid.payload.order.items).toHaveLength(1)
+    expect(paid.payload.order.total).toBe(Number(menu[0].unit_price) + Number(service[1].price))
+
     const lines = journalLines(paid.payload.journal_id)
     const servicePrice = Number(service[1].price)
     expect(lines[0].code).toBe('1110')
@@ -238,19 +300,58 @@ describe('layanan maid privat', () => {
     expect(lines.find((line) => line.code === '4110')?.credit).toBe(servicePrice)
   })
 
-  it('membatalkan pesanan melepas meja privasi', async () => {
-    const [menu, table, service] = [await menuItems(), await tables(), await services()]
+  it('menugaskan maid lewat assign-maid untuk pesanan privat lama dan melepasnya saat dibatalkan', async () => {
+    const [menu, table, maid, service] = [
+      await menuItems(),
+      await tables(),
+      await maids(),
+      await services()
+    ]
+    const orderDate = '2026-12-15'
+    const orderNo = 'ORD-202612-900'
+    const subtotal = Number(menu[0].unit_price)
+    const total = subtotal + Number(service[0].price)
+    const info = app.db.connection.run(
+      `INSERT INTO revenue_orders
+        (company_id, order_no, order_date, order_type, payment_method, status, private_service,
+         service_id, service_name, service_price, privacy_table_id, subtotal_menu, total, created_by)
+       VALUES (1, ?, ?, 'DINE_IN', 'TUNAI', 'MENUNGGU', 1, ?, ?, ?, ?, ?, ?, 1)`,
+      [orderNo, orderDate, service[0].id, service[0].name, Number(service[0].price), table[0].id, subtotal, total]
+    )
+    const orderId = Number(info.lastInsertRowid)
+    expect((await tables()).find((row) => row.id === table[0].id).occupied).toBe(true)
+
+    const assigned = await api('POST', `/api/revenue/orders/${orderId}/assign-maid`, {
+      maid_id: maid[0].id
+    })
+    expect(assigned.status).toBe(200)
+    expect(assigned.payload.status).toBe('DITUGASKAN')
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DITUGASKAN')
+
+    const cancelled = await api('POST', `/api/revenue/orders/${orderId}/cancel`)
+    expect(cancelled.payload.status).toBe('DIBATALKAN')
+    expect((await tables()).find((row) => row.id === table[0].id).occupied).toBe(false)
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('SIAP')
+  })
+
+  it('membatalkan pesanan melepas meja privasi dan mengembalikan maid ke SIAP', async () => {
+    const [menu, table, maid, service] = [await menuItems(), await tables(), await maids(), await services()]
     const created = await api('POST', '/api/revenue/orders', {
       items: [{ menu_item_id: menu[0].id, qty: 1 }],
       private_service: true,
       service_id: service[0].id,
-      privacy_table_id: table[1].id
+      privacy_table_id: table[1].id,
+      maid_id: maid[0].id
     })
+    expect(created.status).toBe(201)
+    expect(created.payload.status).toBe('DITUGASKAN')
     expect((await tables()).find((row) => row.id === table[1].id).occupied).toBe(true)
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DITUGASKAN')
 
     const cancelled = await api('POST', `/api/revenue/orders/${created.payload.id}/cancel`)
     expect(cancelled.payload.status).toBe('DIBATALKAN')
     expect((await tables()).find((row) => row.id === table[1].id).occupied).toBe(false)
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('SIAP')
   })
 
   it('maid tidak boleh mencatat pesanan', async () => {
@@ -268,13 +369,15 @@ describe('layanan maid privat', () => {
     const menu = await menuItems()
     const table = await tables()
     const service = await services()
+    const maid = await maids()
     expectBadRequest(
       await api('POST', '/api/revenue/orders', {
         items: [{ menu_item_id: menu[0].id, qty: 1 }],
         order_type: 'TAKE_AWAY',
         private_service: true,
         service_id: service[0].id,
-        privacy_table_id: table[0].id
+        privacy_table_id: table[0].id,
+        maid_id: maid[0].id
       }),
       'hanya tersedia untuk makan di tempat'
     )

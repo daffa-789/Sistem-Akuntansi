@@ -1,0 +1,15 @@
+{
+  "watch": ["server"],
+  "ext": "ts,js,json",
+  "ignore": [
+    "server/**/*.test.ts",
+    "database",
+    "internal/web/dist",
+    ".scratch",
+    ".workbuddy-ai"
+  ],
+  "exec": "bun",
+  "args": ["run", "server/index.ts", "-no-browser"],
+  "signal": "SIGTERM",
+  "delay": 250
+}

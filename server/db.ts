@@ -45,10 +45,10 @@ export const SEED_MENU = [
 ] as const
 
 export const SEED_TABLES = [
-  ['P1', 'Meja Sakura', 2],
-  ['P2', 'Meja Mochi', 2],
-  ['P3', 'Meja Hanami', 2],
-  ['P4', 'Meja Kawaii', 2]
+  ['P1', 'Meja 1', 2],
+  ['P2', 'Meja 2', 2],
+  ['P3', 'Meja 3', 2],
+  ['P4', 'Meja 4', 2]
 ] as const
 
 export const SEED_MAIDS = [
@@ -120,6 +120,25 @@ export class Db {
         this.db.run('ALTER TABLE revenue_orders DROP COLUMN customer_name')
       }
 
+      // Migrasi skema: maid perlu status SIAP / DITUGASKAN / DILAYANI agar
+      // daftar pilihan maid di kasir hanya menampilkan yang benar-benar siap.
+      const maidColumns = this.db.query('PRAGMA table_info(revenue_maids)').all() as Array<{
+        name: string
+      }>
+      if (!maidColumns.some((column) => column.name === 'status')) {
+        this.db.run("ALTER TABLE revenue_maids ADD COLUMN status TEXT NOT NULL DEFAULT 'SIAP'")
+        // Status awal mengikuti pesanan yang masih aktif, bila ada.
+        this.db.run("UPDATE revenue_maids SET status = 'SIAP'")
+        this.db.run(
+          `UPDATE revenue_maids SET status = 'DITUGASKAN'
+           WHERE id IN (SELECT maid_id FROM revenue_orders WHERE maid_id IS NOT NULL AND status = 'DITUGASKAN')`
+        )
+        this.db.run(
+          `UPDATE revenue_maids SET status = 'DILAYANI'
+           WHERE id IN (SELECT maid_id FROM revenue_orders WHERE maid_id IS NOT NULL AND status = 'DILAYANI')`
+        )
+      }
+
       this.db.run(
         "INSERT OR IGNORE INTO companies (id, name, currency) VALUES (?, ?, 'IDR')",
         [companyId, companyName]
@@ -182,11 +201,11 @@ export class Db {
       }
       // Layanan privat adalah untuk dua kursi. Rapikan kapasitas data lama
       // yang masih memakai 4/6 kursi (idempoten, hanya meja bawaan).
-      for (const [code] of SEED_TABLES) {
+      for (const [code, name] of SEED_TABLES) {
         this.db.run(
-          `UPDATE revenue_privacy_tables SET capacity = 2, updated_at = datetime('now','localtime')
-           WHERE company_id = ? AND table_code = ? AND capacity <> 2`,
-          [companyId, code]
+          `UPDATE revenue_privacy_tables SET name = ?, capacity = 2, updated_at = datetime('now','localtime')
+           WHERE company_id = ? AND table_code = ? AND (name <> ? OR capacity <> 2)`,
+          [name, companyId, code, name]
         )
       }
       if (count('revenue_maids') === 0) {
@@ -258,6 +277,8 @@ export class Db {
       this.db.run('DELETE FROM revenue_order_items WHERE company_id = ?', [companyId])
       this.db.run('UPDATE revenue_orders SET journal_id = NULL WHERE company_id = ?', [companyId])
       this.db.run('DELETE FROM revenue_orders WHERE company_id = ?', [companyId])
+      // Tanpa pesanan aktif, semua maid kembali siap ditugaskan.
+      this.db.run("UPDATE revenue_maids SET status = 'SIAP' WHERE company_id = ?", [companyId])
       // Data transaksi penggajian dibersihkan lebih dulu karena periode menunjuk
       // ke jurnal akrual/pembayaran.
       this.db.run('DELETE FROM payroll_control_checks WHERE company_id = ?', [companyId])

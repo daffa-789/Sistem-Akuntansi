@@ -1,0 +1,343 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, tick, unmount } from 'svelte'
+import RevenueCycleView from './RevenueCycleView.svelte'
+
+// Sama seperti PayrollCycleView.test.tsx: Vitest me-resolve build server Svelte,
+// padahal jsdom membutuhkan runtime client untuk mount().
+// @ts-expect-error - entry client Svelte sengaja dipakai untuk runtime jsdom.
+vi.mock('svelte', async () => import('../../../node_modules/svelte/src/index-client.js'))
+
+const menuFixture = [
+  { id: 1, item_code: 'UB-04', name: 'Ube Matcha', category: 'MINUMAN', description: 'Ube series — matcha combo.', unit_price: 21000, photo_url: '', is_active: 1 },
+  { id: 2, item_code: 'SB-01', name: 'Butterplain Saltbread', category: 'SALTBREAD', description: 'Classic saltbread.', unit_price: 15000, photo_url: '', is_active: 1 }
+]
+
+const tableFixture = [
+  { id: 11, table_code: 'P1', name: 'Meja 1', capacity: 2, is_active: 1, occupied: false, current_order: null },
+  { id: 12, table_code: 'P2', name: 'Meja 2', capacity: 2, is_active: 1, occupied: false, current_order: null },
+  { id: 13, table_code: 'P3', name: 'Meja 3', capacity: 2, is_active: 1, occupied: false, current_order: null },
+  { id: 14, table_code: 'P4', name: 'Meja 4', capacity: 2, is_active: 1, occupied: false, current_order: null }
+]
+
+// Yuki sengaja tanpa kolom status untuk menguji fallback 'SIAP'.
+const maidFixture = [
+  { id: 21, maid_code: 'M001', name: 'Sakura', specialty: 'Ramah & sigap melayani', is_active: 1, status: 'SIAP', current_order: null },
+  {
+    id: 22,
+    maid_code: 'M002',
+    name: 'Mochi',
+    specialty: 'Ceria dan komunikatif',
+    is_active: 1,
+    status: 'DITUGASKAN',
+    current_order: { id: 99, order_no: 'ORD-202612-009', status: 'DITUGASKAN', service_name: 'Time with Maid' }
+  },
+  { id: 23, maid_code: 'M003', name: 'Yuki', specialty: 'Tenang dan teliti', is_active: 1, current_order: null }
+]
+
+const serviceFixture = [
+  { id: 31, service_code: 'PS-01', name: 'Time with Maid', description: 'Sesi kebersamaan santai bersama maid selama 30 menit.', duration_min: 30, price: 75000, is_active: 1 },
+  { id: 32, service_code: 'PS-02', name: 'Private Room Session', description: 'Layanan maid privat di meja privasi selama 60 menit.', duration_min: 60, price: 140000, is_active: 1 },
+  { id: 33, service_code: 'PS-03', name: 'Birthday Surprise', description: 'Perayaan ulang tahun privat bersama maid selama 90 menit.', duration_min: 90, price: 210000, is_active: 1 }
+]
+
+const paidOrder = {
+  id: 101,
+  order_no: 'ORD-202612-001',
+  order_date: '2026-12-15',
+  order_type: 'DINE_IN',
+  payment_method: 'TUNAI',
+  status: 'DIBAYAR',
+  status_label: 'Dibayar',
+  payment_label: 'Tunai',
+  private_service: true,
+  service_name: 'Time with Maid',
+  service_price: 75000,
+  table_name: 'Meja 1',
+  maid_name: 'Sakura',
+  subtotal_menu: 21000,
+  total: 96000,
+  invoice_no: 'FJ-202612-001',
+  paid_at: '2026-12-15 11:58:00',
+  items: [{ id: 1, description: 'Ube Matcha', qty: 1, unit_price: 21000, line_total: 21000 }]
+}
+
+const servedOrder = {
+  ...paidOrder,
+  id: 102,
+  order_no: 'ORD-202612-002',
+  status: 'SELESAI',
+  status_label: 'Layanan selesai',
+  invoice_no: null,
+  paid_at: null,
+  service_ended_at: '2026-12-15 12:03:00'
+}
+
+const dilayaniOrder = {
+  ...servedOrder,
+  id: 103,
+  order_no: 'ORD-202612-004',
+  status: 'DILAYANI',
+  status_label: 'Sedang dilayani',
+  service_started_at: '2026-12-15 12:00:00',
+  service_ended_at: null
+}
+
+let ordersState: any[]
+let fetchMock: ReturnType<typeof vi.fn>
+let container: HTMLDivElement
+let current: ReturnType<typeof mount> | null = null
+let notify: ReturnType<typeof vi.fn>
+let printSpy: ReturnType<typeof vi.fn>
+
+function ok(payload: unknown) {
+  return { ok: true, status: 200, json: async () => payload }
+}
+
+function render(props: Record<string, unknown> = {}): void {
+  if (current) unmount(current)
+  current = mount(RevenueCycleView, {
+    target: container,
+    props: {
+      notify,
+      user: { id: 2, name: 'Kasir', role: 'KASIR' },
+      view: 'kasir',
+      onViewChange: vi.fn(),
+      ...props
+    }
+  })
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 3; i += 1) {
+    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  await tick()
+}
+
+function findButton(label: string, scope: ParentNode = container): HTMLButtonElement {
+  const candidate = Array.from(scope.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === label
+  )
+  if (!candidate) throw new Error(`Tombol "${label}" tidak ditemukan`)
+  return candidate as HTMLButtonElement
+}
+
+async function click(label: string, scope: ParentNode = container): Promise<void> {
+  const target = findButton(label, scope)
+  if (target.disabled) throw new Error(`Tombol "${label}" nonaktif`)
+  target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await flush()
+}
+
+async function selectMaid(value: string): Promise<HTMLSelectElement> {
+  const wrapper = Array.from(container.querySelectorAll('label')).find(
+    (label) => label.querySelector('span')?.textContent?.trim() === 'Pilih maid'
+  )
+  const field = wrapper?.querySelector('select') as HTMLSelectElement | null
+  if (!field) throw new Error('Field "Pilih maid" tidak ditemukan')
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(field, value)
+  field.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await flush()
+  return field
+}
+
+beforeEach(() => {
+  ordersState = []
+  notify = vi.fn()
+  printSpy = vi.fn()
+  vi.stubGlobal('print', printSpy)
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  current = null
+  fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    const method = init?.method || 'GET'
+    if (method === 'POST' && url === '/api/revenue/orders') {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          id: 201,
+          order_no: 'ORD-202612-003',
+          total: 96000,
+          status: 'DITUGASKAN',
+          private_service: true,
+          maid_name: 'Sakura'
+        })
+      }
+    }
+    if (method === 'POST' && url.endsWith('/pay')) {
+      const id = Number(url.split('/').slice(-2)[0])
+      const source = ordersState.find((order) => order.id === id) || servedOrder
+      const paid = {
+        ...source,
+        status: 'DIBAYAR',
+        status_label: 'Dibayar',
+        invoice_no: 'FJ-202612-002',
+        paid_at: '2026-12-15 12:05:00',
+        payment_label: 'Tunai'
+      }
+      ordersState = ordersState.map((order) => (order.id === id ? paid : order))
+      return ok({
+        ok: true,
+        status: 'DIBAYAR',
+        invoice_no: paid.invoice_no,
+        journal_id: 7,
+        total: paid.total,
+        payment_method: 'TUNAI',
+        order: paid
+      })
+    }
+    if (method === 'GET' && url.startsWith('/api/revenue/orders/')) {
+      const id = Number(url.split('/').pop())
+      const found = ordersState.find((order) => order.id === id) || paidOrder
+      return ok({ order: { ...found, events: [] } })
+    }
+    if (url === '/api/revenue/menu-items') return ok({ menu_items: menuFixture })
+    if (url === '/api/revenue/privacy-tables') return ok({ tables: tableFixture })
+    if (url === '/api/revenue/maids') return ok({ maids: maidFixture })
+    if (url === '/api/revenue/services') return ok({ services: serviceFixture })
+    if (url === '/api/revenue/orders') return ok({ orders: ordersState })
+    return ok({})
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  if (current) unmount(current)
+  current = null
+  container.remove()
+  document.body.classList.remove('receipt-print')
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('RevenueCycleView', () => {
+  it('menampilkan pilihan maid privat dari availableMaids dan mengirim maid_id saat menyimpan pesanan', async () => {
+    render({ view: 'kasir' })
+    await flush()
+
+    // Maid tanpa kolom status dihitung siap (fallback 'SIAP'): Sakura + Yuki dari 3 maid.
+    const metricValues = Array.from(container.querySelectorAll('.cycle-metric strong')).map((el) =>
+      el.textContent?.trim()
+    )
+    expect(metricValues[3]).toBe('2/3')
+
+    // Tambah satu menu ke keranjang.
+    const menuCard = container.querySelector('.menu-card') as HTMLElement
+    menuCard.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await flush()
+
+    // Aktifkan layanan maid privat.
+    const toggle = container.querySelector('.private-toggle input[type="checkbox"]') as HTMLInputElement
+    toggle.checked = true
+    toggle.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await flush()
+
+    const maidWrapper = Array.from(container.querySelectorAll('label')).find(
+      (label) => label.querySelector('span')?.textContent?.trim() === 'Pilih maid'
+    )
+    const maidSelect = maidWrapper?.querySelector('select') as HTMLSelectElement | null
+    expect(maidSelect).toBeTruthy()
+    const optionTexts = Array.from(maidSelect!.options).map((option) => option.textContent || '')
+    expect(optionTexts.some((text) => text.includes('Sakura'))).toBe(true)
+    expect(optionTexts.some((text) => text.includes('Yuki'))).toBe(true)
+    expect(optionTexts.some((text) => text.includes('Mochi'))).toBe(false)
+
+    // Pilih Meja 1; tanpa maid tombol simpan tetap nonaktif.
+    const tablePick = Array.from(container.querySelectorAll('.table-pick')).find((el) =>
+      el.textContent?.includes('Meja 1')
+    ) as HTMLButtonElement
+    tablePick.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await flush()
+    const submitButton = container.querySelector('.pos-cart > .button') as HTMLButtonElement
+    expect(submitButton.disabled).toBe(true)
+
+    // Pilih maid Sakura -> tombol aktif dan payload menyertakan maid_id.
+    await selectMaid('21')
+    expect(submitButton.disabled).toBe(false)
+    submitButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await flush()
+
+    const orderCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/revenue/orders' && (init as RequestInit)?.method === 'POST'
+    )
+    expect(orderCall).toBeTruthy()
+    const payload = JSON.parse(String((orderCall as [string, RequestInit])[1].body))
+    expect(payload).toMatchObject({
+      private_service: true,
+      service_id: 31,
+      privacy_table_id: 11,
+      maid_id: 21
+    })
+    expect(payload.items).toEqual([{ menu_item_id: 1, qty: 1 }])
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('Sakura'))
+  })
+
+  it('menampilkan pill status maid yang benar dan aman untuk data tanpa kolom status', async () => {
+    render({ view: 'meja' })
+    await flush()
+
+    const cards = Array.from(container.querySelectorAll('.maid-card')).map((card) => ({
+      text: card.textContent || '',
+      pill: card.querySelector('.status-pill')?.textContent?.trim(),
+      className: card.querySelector('.status-pill')?.className || ''
+    }))
+    expect(cards).toHaveLength(3)
+    expect(cards.find((card) => card.text.includes('Sakura'))?.pill).toBe('Siap')
+    expect(cards.find((card) => card.text.includes('Sakura'))?.className).toContain('is-done')
+    expect(cards.find((card) => card.text.includes('Mochi'))?.pill).toBe('Ditugaskan')
+    expect(cards.find((card) => card.text.includes('Mochi'))?.className).toContain('is-assigned')
+    expect(cards.find((card) => card.text.includes('Yuki'))?.pill).toBe('Siap')
+    expect(cards.find((card) => card.text.includes('Yuki'))?.className).toContain('is-done')
+  })
+
+  it('membuka kwitansi setelah pembayaran dan menyediakan cetak ulang dari kartu serta detail', async () => {
+    ordersState = [dilayaniOrder, servedOrder, paidOrder]
+    render({ view: 'pesanan' })
+    await flush()
+
+    expect(container.textContent).toContain('Maid melapor ke kasir setelah layanan selesai')
+
+    // Bayar pesanan SELESAI -> kwitansi otomatis terbuka.
+    await click('Bayar & Cetak Kwitansi')
+    const receiptModal = container.querySelector('.receipt-modal') as HTMLElement
+    expect(receiptModal).toBeTruthy()
+    expect(receiptModal.textContent).toContain('KWITANSI')
+    expect(receiptModal.textContent).toContain('FJ-202612-002')
+    expect(receiptModal.textContent).toContain('Ube Matcha')
+    expect(receiptModal.textContent).toContain('Time with Maid')
+    expect(receiptModal.textContent).toContain('Meja 1')
+    expect(receiptModal.textContent).toContain('Maid Sakura')
+    expect(receiptModal.textContent).toContain('Tanda terima')
+    expect(document.body.classList.contains('receipt-print')).toBe(true)
+
+    await click('Cetak', receiptModal)
+    expect(printSpy).toHaveBeenCalledOnce()
+    await click('Tutup', receiptModal)
+    expect(container.querySelector('.receipt-modal')).toBeNull()
+    expect(document.body.classList.contains('receipt-print')).toBe(false)
+
+    // Kartu pesanan DIBAYAR punya tombol cetak kwitansi.
+    const paidCard = Array.from(container.querySelectorAll('.order-card')).find((card) =>
+      card.textContent?.includes('ORD-202612-001')
+    ) as HTMLElement
+    expect(paidCard).toBeTruthy()
+    await click('Cetak kwitansi', paidCard)
+    expect((container.querySelector('.receipt-modal') as HTMLElement).textContent).toContain('FJ-202612-001')
+    await click('Tutup', container.querySelector('.receipt-modal') as HTMLElement)
+
+    // Modal detail pesanan DIBAYAR juga menyediakan tombol cetak kwitansi.
+    await click('Detail', paidCard)
+    const detailModal = container.querySelector('.modal:not(.receipt-modal)') as HTMLElement
+    expect(detailModal).toBeTruthy()
+    expect(detailModal.textContent).toContain('Detail ORD-202612-001')
+    await click('Cetak kwitansi', detailModal)
+    const reprint = container.querySelector('.receipt-modal') as HTMLElement
+    expect(reprint).toBeTruthy()
+    expect(reprint.textContent).toContain('FJ-202612-001')
+    expect(container.querySelector('.modal:not(.receipt-modal)')).toBeNull()
+  })
+})

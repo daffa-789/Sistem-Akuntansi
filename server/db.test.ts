@@ -1,5 +1,6 @@
 // Uji lapisan database — menjalankan dengan `bun test server/`.
 import { afterAll, describe, expect, it } from 'bun:test'
+import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -53,6 +54,13 @@ describe('Db.bootstrap', () => {
       name: string
     }>
     expect(orderColumns.map((column) => column.name)).not.toContain('customer_name')
+    const maidColumns = db.connection.query('PRAGMA table_info(revenue_maids)').all() as Array<{
+      name: string
+      dflt_value: string | null
+    }>
+    const statusColumn = maidColumns.find((column) => column.name === 'status')
+    expect(statusColumn).toBeTruthy()
+    expect(statusColumn?.dflt_value).toContain('SIAP')
     // Tabel siklus lama yang sudah tidak dipakai tidak boleh muncul lagi.
     expect(names).not.toContain('revenue_customers')
     expect(names).not.toContain('purchase_suppliers')
@@ -122,13 +130,18 @@ describe('Db.bootstrap', () => {
       (db.connection.query(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c
     expect(count('revenue_menu_items')).toBe(10)
     expect(count('revenue_privacy_tables')).toBe(4)
-    const capacities = (
-      db.connection.query('SELECT capacity FROM revenue_privacy_tables ORDER BY table_code').all() as Array<{
-        capacity: number
-      }>
-    ).map((row) => row.capacity)
-    expect(capacities).toEqual([2, 2, 2, 2])
+    const tableRows = db.connection
+      .query('SELECT name, capacity FROM revenue_privacy_tables ORDER BY table_code')
+      .all() as Array<{ name: string; capacity: number }>
+    expect(tableRows.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
+    expect(tableRows.map((row) => row.capacity)).toEqual([2, 2, 2, 2])
     expect(count('revenue_maids')).toBe(4)
+    const maidStatuses = (
+      db.connection.query('SELECT status FROM revenue_maids ORDER BY maid_code').all() as Array<{
+        status: string
+      }>
+    ).map((row) => row.status)
+    expect(maidStatuses).toEqual(['SIAP', 'SIAP', 'SIAP', 'SIAP'])
     expect(count('revenue_private_services')).toBe(3)
     const serviceNames = (
       db.connection.query('SELECT name FROM revenue_private_services ORDER BY service_code').all() as Array<{
@@ -136,6 +149,59 @@ describe('Db.bootstrap', () => {
       }>
     ).map((row) => row.name)
     expect(serviceNames).toEqual(['Time with Maid', 'Private Room Session', 'Birthday Surprise'])
+  })
+
+  it('memigrasikan database lama: menambah kolom status maid dan mengganti nama meja bawaan', () => {
+    const legacyFile = path.join(tmpDir, 'legacy.sqlite')
+    const raw = new Database(legacyFile, { create: true })
+    raw.run(`CREATE TABLE revenue_maids (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      maid_code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      specialty TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      UNIQUE(company_id, maid_code)
+    )`)
+    raw.run("INSERT INTO revenue_maids (company_id, maid_code, name) VALUES (1, 'M001', 'Sakura')")
+    raw.run(`CREATE TABLE revenue_privacy_tables (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      table_code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      capacity INTEGER NOT NULL DEFAULT 2,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      UNIQUE(company_id, table_code)
+    )`)
+    raw.run(
+      `INSERT INTO revenue_privacy_tables (company_id, table_code, name, capacity) VALUES
+        (1, 'P1', 'Meja Sakura', 4),
+        (1, 'P2', 'Meja Mochi', 4),
+        (1, 'P3', 'Meja Hanami', 4),
+        (1, 'P4', 'Meja Kawaii', 4)`
+    )
+    raw.close()
+
+    const db = Db.open(legacyFile)
+    db.bootstrap(1, 'Flakies Uji', 'Operator Uji')
+    const maidColumns = db.connection.query('PRAGMA table_info(revenue_maids)').all() as Array<{
+      name: string
+    }>
+    expect(maidColumns.map((column) => column.name)).toContain('status')
+    const maid = db.connection.query('SELECT status FROM revenue_maids WHERE maid_code = ?').get('M001') as {
+      status: string
+    }
+    expect(maid.status).toBe('SIAP')
+    const tables = db.connection
+      .query('SELECT name, capacity FROM revenue_privacy_tables ORDER BY table_code')
+      .all() as Array<{ name: string; capacity: number }>
+    expect(tables.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
+    expect(tables.every((row) => row.capacity === 2)).toBe(true)
+    db.connection.close()
   })
 })
 
@@ -177,6 +243,7 @@ describe('Db.clean', () => {
       `INSERT INTO payroll_employees (company_id, employee_code, name, join_date, basic_salary)
        VALUES (1, 'EMP-TEST', 'Karyawan Uji', '2026-01-01', 5000000)`
     )
+    db.connection.run("UPDATE revenue_maids SET status = 'DITUGASKAN' WHERE maid_code = 'M001'")
     db.audit(1, 1, 'JOURNAL_ENTRY', journalId, 'CREATED', { uji: true })
 
     const { before, after } = db.clean(1)
@@ -202,5 +269,9 @@ describe('Db.clean', () => {
     expect(employees.c).toBe(1)
     expect(periods.c).toBe(24)
     expect(menu.c).toBe(10)
+    const maid = db.connection.query("SELECT status FROM revenue_maids WHERE maid_code = 'M001'").get() as {
+      status: string
+    }
+    expect(maid.status).toBe('SIAP')
   })
 })

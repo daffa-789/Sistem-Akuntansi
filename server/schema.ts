@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS revenue_maids (
   name TEXT NOT NULL,
   specialty TEXT NOT NULL DEFAULT '',
   is_active INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'SIAP',
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   UNIQUE(company_id, maid_code)

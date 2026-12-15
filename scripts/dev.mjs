@@ -28,7 +28,7 @@ function filteredProcessEnv() {
 }
 
 if (!fs.existsSync('package.json')) {
-  console.error('package.json tidak ditemukan: jalankan dari folder proyek Finova.')
+  console.error('package.json tidak ditemukan: jalankan dari folder proyek Flaekis SIA.')
   process.exit(1)
 }
 if (!fs.existsSync(vite)) {
@@ -74,17 +74,20 @@ function watch(child, label) {
 
 console.log('[dev] backend Bun diminta berjalan lebih dulu supaya port-nya dapat dibaca Vite...')
 
-const bunBin = isWindows ? 'bun.exe' : 'bun'
-const serverEntry = path.resolve('server', 'index.ts')
-const serverChild = spawn(bunBin, ['run', serverEntry, '-no-browser'], {
+const nodemonBin = path.resolve('node_modules', 'nodemon', 'bin', 'nodemon.js')
+if (!fs.existsSync(nodemonBin)) {
+  console.error('Nodemon belum terpasang: jalankan `bun install` lebih dulu.')
+  process.exit(1)
+}
+const serverChild = spawn(process.execPath, [nodemonBin, '--config', path.resolve('nodemon.json')], {
   stdio: ['ignore', 'pipe', 'inherit'],
   windowsHide: true,
   env
 })
-watch(serverChild, 'backend Bun')
+watch(serverChild, 'backend Bun (nodemon)')
 
 // Sambil menunggu, keluaran backend tetap ditampilkan apa adanya.
-waitForMarker(serverChild.stdout, /Finova siap di http:\/\/127\.0\.0\.1:(\d+)/, 240000)
+waitForMarker(serverChild.stdout, /Flaekis SIA siap di http:\/\/localhost:(\d+)/, 240000)
   .then((apiPort) => {
     console.log(`[dev] API Bun    -> http://127.0.0.1:${apiPort}`)
     console.log('[dev] memulai Vite (port juga otomatis)...')
@@ -131,7 +134,8 @@ function waitForMarker(stream, pattern, timeoutMs) {
       if (match) {
         done = true
         clearTimeout(timer)
-        stream.off('data', onData)
+        // Pendengar data dibiarkan terpasang supaya log berikutnya (restart
+        // nodemon, HMR Vite) tetap tampil dan pipa tidak macet.
         resolve(match[1])
       }
     }
@@ -140,6 +144,7 @@ function waitForMarker(stream, pattern, timeoutMs) {
       if (!done) {
         done = true
         clearTimeout(timer)
+        stream.off('data', onData)
         reject(new Error('proses berhenti sebelum memberi tanda siap.'))
       }
     })

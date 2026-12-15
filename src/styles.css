@@ -684,6 +684,8 @@ select.input {
 .inline-field .input { min-height: 32px; padding: 5px 26px 5px 9px; font-size: 11px; width: auto; min-width: 128px; flex: 1 1 130px; background-position: calc(100% - 13px) 14px, calc(100% - 8px) 14px; }
 .order-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0; padding-top: 8px; border-top: 1px solid var(--line-2); color: var(--ink-3); font-size: 10.5px; }
 .order-foot svg { color: var(--ink-3); }
+.order-hint { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 5px; margin: 0; color: var(--ink-3); font-size: 10.5px; line-height: 1.45; }
+.order-hint svg { flex: 0 0 auto; margin-top: 1px; color: #f472b6; }
 
 /* ============================== MEJA & MAID ============================== */
 .master-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
@@ -1055,6 +1057,74 @@ select.input {
 }
 @media (max-width: 420px) {
   .cycle-journal-head { align-items: flex-start; flex-direction: column; gap: 5px; }
+}
+
+/* ============================== KWITANSI ============================== */
+.receipt-paper { display: grid; gap: 14px; padding: 18px; border-radius: 12px; background: #ffffff; color: #111827; font-size: 12px; }
+.receipt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; border-bottom: 2px solid #111827; }
+.receipt-head strong { display: block; font-size: 17px; letter-spacing: -.3px; }
+.receipt-head small { display: block; margin-top: 2px; color: #4b5563; font-size: 10px; }
+.receipt-title { flex: 0 0 auto; text-align: right; }
+.receipt-title strong { font-size: 13px; letter-spacing: 1.4px; }
+.receipt-title span { color: #4b5563; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.receipt-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; margin: 0; }
+.receipt-facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #d1d5db; }
+.receipt-facts dt { color: #6b7280; font-size: 10px; }
+.receipt-facts dd { margin: 0; font-size: 10.5px; font-weight: 600; text-align: right; }
+.receipt-items { width: 100%; border-collapse: collapse; font-size: 11px; }
+.receipt-items th { padding: 6px 0; border-bottom: 1px solid #9ca3af; color: #4b5563; font-size: 9px; font-weight: 800; letter-spacing: .4px; text-align: left; text-transform: uppercase; }
+.receipt-items td { padding: 6px 0; border-bottom: 1px dashed #e5e7eb; vertical-align: top; }
+.receipt-items .num { padding-left: 8px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.receipt-items small { display: block; margin-top: 2px; color: #6b7280; font-size: 9.5px; }
+.receipt-service strong { display: block; color: #111827; font-size: 11px; }
+.receipt-totals { display: grid; gap: 4px; padding-top: 4px; }
+.receipt-totals > div { display: flex; justify-content: space-between; gap: 12px; color: #374151; font-size: 11px; }
+.receipt-totals b { color: #111827; font-variant-numeric: tabular-nums; }
+.receipt-grand { align-items: baseline; margin-top: 3px; padding-top: 7px; border-top: 2px solid #111827; }
+.receipt-grand span { color: #111827; font-weight: 800; }
+.receipt-grand strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.receipt-words { margin: 0; color: #4b5563; font-size: 10px; line-height: 1.5; }
+.receipt-ack { display: grid; gap: 16px; padding-top: 10px; border-top: 1px dashed #9ca3af; }
+.receipt-ack p { margin: 0; color: #374151; font-size: 10px; line-height: 1.55; }
+.receipt-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; text-align: center; color: #6b7280; font-size: 9.5px; }
+.receipt-sign strong { display: block; margin-top: 34px; padding-top: 4px; border-top: 1px solid #9ca3af; color: #111827; }
+
+/* ============================== CETAK ============================== */
+@media print {
+  @page { margin: 12mm; }
+  html, body { background: #ffffff !important; color: #000000 !important; }
+
+  /* Sembunyikan kerangka aplikasi & notifikasi; modal tetap ikut dicetak. */
+  .sidebar, .mobile-bar, .nav-scrim, .toast { display: none !important; }
+  body.receipt-print .main,
+  body.payroll-print-slip .main { width: 100% !important; min-height: 0 !important; }
+  body.receipt-print .content,
+  body.payroll-print-slip .content { max-width: none !important; padding: 0 !important; }
+
+  /* Kwitansi: hanya kertas kwitansi yang tercetak, full width, tanpa bayangan. */
+  body.receipt-print .content > :not(.modal-backdrop) { display: none !important; }
+  body.receipt-print .modal-backdrop { position: static !important; display: block !important; padding: 0 !important; background: #ffffff !important; backdrop-filter: none !important; animation: none !important; }
+  body.receipt-print .modal-backdrop:not(:has(.receipt-modal)) { display: none !important; }
+  body.receipt-print .modal { width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; animation: none !important; }
+  body.receipt-print .receipt-modal .modal-head,
+  body.receipt-print .receipt-modal .modal-foot { display: none !important; }
+  body.receipt-print .receipt-modal .modal-body { padding: 0 !important; }
+  body.receipt-print .receipt-paper { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  body.receipt-print .receipt-paper * { box-shadow: none !important; }
+  body.receipt-print .receipt-items tr,
+  body.receipt-print .receipt-ack { break-inside: avoid; }
+
+  /* Slip gaji: memakai kelas body payroll-print-slip yang sudah dipasang PayrollCycleView. */
+  body.payroll-print-slip .content > :not(.modal-backdrop) { display: none !important; }
+  body.payroll-print-slip .modal-backdrop { position: static !important; display: block !important; padding: 0 !important; background: #ffffff !important; backdrop-filter: none !important; animation: none !important; }
+  body.payroll-print-slip .modal-backdrop:not(:has(.payslip-modal)) { display: none !important; }
+  body.payroll-print-slip .modal { width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; animation: none !important; }
+  body.payroll-print-slip .payslip-modal .modal-head,
+  body.payroll-print-slip .payslip-modal .modal-foot { display: none !important; }
+  body.payroll-print-slip .payslip-modal .modal-body { padding: 0 !important; }
+  body.payroll-print-slip .payslip-modal .payslip { box-shadow: none !important; }
+  body.payroll-print-slip .payslip-modal .cycle-form-hint,
+  body.payroll-print-slip .payslip-modal .cycle-journal { display: none !important; }
 }
 
 /* Warna semantik tema gelap untuk status, titik perhatian, dan lencana kontrol. */
