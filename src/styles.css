@@ -1090,6 +1090,7 @@ select.input {
 .receipt-grand { align-items: baseline; margin-top: 3px; padding-top: 7px; border-top: 2px solid #111827; }
 .receipt-grand span { color: #111827; font-weight: 800; }
 .receipt-grand strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.receipt-tax { margin: 2px 0 0; color: #4b5563; font-size: 10px; text-align: right; }
 .receipt-words { margin: 0; color: #4b5563; font-size: 10px; line-height: 1.5; }
 .receipt-ack { display: grid; gap: 16px; padding-top: 10px; border-top: 1px dashed #9ca3af; }
 .receipt-ack p { margin: 0; color: #374151; font-size: 10px; line-height: 1.55; }

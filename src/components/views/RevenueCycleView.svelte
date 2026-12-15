@@ -1170,6 +1170,7 @@
           <div><span>Layanan maid privat</span><b>{money(receipt.service_price)}</b></div>
         {/if}
         <div class="receipt-grand"><span>Total bayar</span><strong>{money(receipt.total)}</strong></div>
+        <p class="receipt-tax">Sudah termasuk PPN.</p>
       </div>
       <p class="receipt-words">Terbilang: <strong>{terbilang(receipt.total)}</strong></p>
 

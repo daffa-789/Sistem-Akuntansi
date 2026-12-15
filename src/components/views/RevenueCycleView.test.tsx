@@ -325,6 +325,7 @@ describe('RevenueCycleView', () => {
     expect(orderReceipt.textContent).toContain('Time with Maid')
     expect(orderReceipt.textContent).toContain('Meja 1')
     expect(orderReceipt.textContent).toContain('Maid Sakura')
+    expect(orderReceipt.textContent).toContain('Sudah termasuk PPN')
     await click('Cetak', orderReceipt)
     expect(printSpy).toHaveBeenCalledOnce()
     await click('Tutup', orderReceipt)
