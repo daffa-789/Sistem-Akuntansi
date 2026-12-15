@@ -59,6 +59,7 @@
   let paymentMethod = $state('TUNAI')
   let privateService = $state(false)
   let serviceId = $state(null)
+  let chekiAddon = $state(false)
   let tableId = $state(null)
   let privateMaidId = $state(null)
   let categoryFilter = $state('SEMUA')
@@ -91,8 +92,11 @@
   )
   const cartSubtotal = $derived(cart.reduce((sum, line) => sum + line.unit_price * line.qty, 0))
   const selectedService = $derived(services.find((service) => service.id === serviceId) || null)
+  const mainServices = $derived(services.filter((service) => String(service.service_code) !== 'PS-04'))
+  const chekiService = $derived(services.find((service) => String(service.service_code) === 'PS-04') || null)
   const servicePrice = $derived(privateService ? Number(selectedService?.price || 0) : 0)
-  const grandTotal = $derived(cartSubtotal + servicePrice)
+  const chekiPrice = $derived(privateService && chekiAddon ? Number(chekiService?.price || 0) : 0)
+  const grandTotal = $derived(cartSubtotal + servicePrice + chekiPrice)
   const cartCount = $derived(cart.reduce((sum, line) => sum + line.qty, 0))
   const cartQty = $derived(new Map(cart.map((line) => [line.menu_item_id, line.qty])))
   const qtyOf = (menuItemId) => cartQty.get(menuItemId) || 0
@@ -204,10 +208,11 @@
     if (orderType === 'TAKE_AWAY') return
     privateService = !privateService
     if (privateService) {
-      if (!serviceId && services.length) serviceId = services[0].id
+      if (!serviceId && mainServices.length) serviceId = mainServices[0].id
     } else {
       tableId = null
       privateMaidId = null
+      chekiAddon = false
     }
   }
 
@@ -225,6 +230,7 @@
     paymentMethod = 'TUNAI'
     privateService = false
     serviceId = null
+    chekiAddon = false
     tableId = null
     privateMaidId = null
   }
@@ -260,6 +266,7 @@
           items: cart.map((line) => ({ menu_item_id: line.menu_item_id, qty: line.qty })),
           private_service: privateService,
           service_id: privateService ? serviceId : null,
+          cheki_addon: privateService ? chekiAddon : false,
           privacy_table_id: privateService ? tableId : null,
           maid_id: privateService ? privateMaidId : null
         }
@@ -270,6 +277,8 @@
         order_type: orderType,
         payment_method: paymentMethod,
         private_service: privateService,
+        cheki_addon: privateService && chekiAddon,
+        cheki_price: chekiPrice,
         total: payload.total,
         items: []
       }
@@ -519,6 +528,12 @@
             {order.service_name} · {order.table_name || '—'}{order.maid_name ? ` · Maid ${order.maid_name}` : ' · maid belum dipilih'}
           </span>
           <b>{money(order.service_price)}</b>
+        </li>
+      {/if}
+      {#if order.cheki_addon}
+        <li class="order-service-line">
+          <span><Icon name="Sparkles" size={13} /> Tambahan Cheki · sesi foto polaroid</span>
+          <b>{money(order.cheki_price || 0)}</b>
         </li>
       {/if}
     </ul>
@@ -793,11 +808,21 @@
                   onchange={(event) => (serviceId = Number(event.currentTarget.value) || null)}
                 >
                   <option value="">Pilih paket…</option>
-                  {#each services as service (service.id)}
+                  {#each mainServices as service (service.id)}
                     <option value={service.id}>{service.name} · {service.duration_min} menit · {money(service.price)}</option>
                   {/each}
                 </select>
               </label>
+              {#if chekiService}
+                <label class="cheki-addon">
+                  <input
+                    type="checkbox"
+                    checked={chekiAddon}
+                    onchange={(event) => (chekiAddon = event.currentTarget.checked)}
+                  />
+                  <span>Tambah Cheki <small>Sesi foto polaroid · {chekiService.duration_min} menit · {money(chekiService.price)}</small></span>
+                </label>
+              {/if}
               <label class="cycle-field">
                 <span>Pilih maid</span>
                 <select
@@ -845,6 +870,9 @@
           <div><span>Subtotal menu</span><b>{money(cartSubtotal)}</b></div>
           {#if privateService}
             <div><span>Layanan maid privat</span><b>{money(servicePrice)}</b></div>
+          {/if}
+          {#if chekiPrice > 0}
+            <div><span>Tambahan Cheki</span><b>{money(chekiPrice)}</b></div>
           {/if}
           <div class="cart-total"><span>Total tagihan</span><strong>{money(grandTotal)}</strong></div>
         </div>
@@ -1161,6 +1189,12 @@
               <td class="num">{money(receipt.service_price)}</td>
             </tr>
           {/if}
+          {#if receipt.cheki_addon}
+            <tr class="receipt-service">
+              <td colspan="3"><strong>Tambahan Cheki</strong><small>Sesi foto polaroid bersama maid</small></td>
+              <td class="num">{money(receipt.cheki_price || 0)}</td>
+            </tr>
+          {/if}
         </tbody>
       </table>
 
@@ -1168,6 +1202,9 @@
         <div><span>Subtotal menu</span><b>{money(receipt.subtotal_menu)}</b></div>
         {#if receipt.private_service}
           <div><span>Layanan maid privat</span><b>{money(receipt.service_price)}</b></div>
+        {/if}
+        {#if receipt.cheki_addon}
+          <div><span>Tambahan Cheki</span><b>{money(receipt.cheki_price || 0)}</b></div>
         {/if}
         <div class="receipt-grand"><span>Total bayar</span><strong>{money(receipt.total)}</strong></div>
         <p class="receipt-tax">Sudah termasuk PPN.</p>

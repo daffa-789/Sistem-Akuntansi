@@ -38,7 +38,8 @@ const maidFixture = [
 const serviceFixture = [
   { id: 31, service_code: 'PS-01', name: 'Time with Maid', description: 'Sesi kebersamaan santai bersama maid selama 30 menit.', duration_min: 30, price: 75000, is_active: 1 },
   { id: 32, service_code: 'PS-02', name: 'Private Room Session', description: 'Layanan maid privat di meja privasi selama 60 menit.', duration_min: 60, price: 140000, is_active: 1 },
-  { id: 33, service_code: 'PS-03', name: 'Birthday Surprise', description: 'Perayaan ulang tahun privat bersama maid selama 90 menit.', duration_min: 90, price: 210000, is_active: 1 }
+  { id: 33, service_code: 'PS-03', name: 'Birthday Surprise', description: 'Perayaan ulang tahun privat bersama maid selama 90 menit.', duration_min: 90, price: 210000, is_active: 1 },
+  { id: 34, service_code: 'PS-04', name: 'Cheki', description: 'Sesi foto polaroid bersama maid.', duration_min: 15, price: 50000, is_active: 1 }
 ]
 
 const paidOrder = {
@@ -172,6 +173,9 @@ beforeEach(() => {
       return { ok: true, status: 201, json: async () => ({ id: 3 }) }
     }
     if (method === 'POST' && url === '/api/revenue/orders') {
+      const body = init?.body ? JSON.parse(String(init.body)) : {}
+      const chekiAddon = Boolean(body.cheki_addon)
+      const total = 96000 + (chekiAddon ? 50000 : 0)
       const created = {
         id: 201,
         order_no: 'ORD-202612-003',
@@ -182,12 +186,14 @@ beforeEach(() => {
         status_label: 'Maid ditugaskan',
         payment_label: 'Tunai',
         private_service: true,
+        cheki_addon: chekiAddon,
+        cheki_price: chekiAddon ? 50000 : 0,
         service_name: 'Time with Maid',
         service_price: 75000,
         table_name: 'Meja 1',
         maid_name: 'Sakura',
         subtotal_menu: 21000,
-        total: 96000,
+        total,
         invoice_no: null,
         paid_at: null,
         items: [{ id: 1, description: 'Ube Matcha', qty: 1, unit_price: 21000, line_total: 21000 }]
@@ -198,7 +204,7 @@ beforeEach(() => {
         json: async () => ({
           id: 201,
           order_no: 'ORD-202612-003',
-          total: 96000,
+          total,
           status: 'DITUGASKAN',
           private_service: true,
           maid_name: 'Sakura',
@@ -334,6 +340,52 @@ describe('RevenueCycleView', () => {
     expect(printSpy).toHaveBeenCalledOnce()
     await click('Tutup', orderReceipt)
     expect(container.querySelector('.receipt-modal')).toBeNull()
+  })
+
+  it('menambahkan Cheki sebagai tambahan pesanan maid, bukan paket utama', async () => {
+    render({ view: 'kasir' })
+    await flush()
+
+    const menuCard = container.querySelector('.menu-card') as HTMLElement
+    menuCard.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    const toggle = container.querySelector('.private-toggle input[type="checkbox"]') as HTMLInputElement
+    toggle.checked = true
+    toggle.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await flush()
+
+    // Cheki tidak ada di dropdown paket utama.
+    const packageSelect = Array.from(container.querySelectorAll('label'))
+      .find((label) => label.querySelector('span')?.textContent?.trim() === 'Paket layanan')
+      ?.querySelector('select') as HTMLSelectElement
+    expect(Array.from(packageSelect.options).some((option) => option.textContent?.includes('Cheki'))).toBe(false)
+
+    const tablePick = Array.from(container.querySelectorAll('.table-pick')).find((el) =>
+      el.textContent?.includes('Meja 1')
+    ) as HTMLButtonElement
+    tablePick.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await selectMaid('21')
+
+    const chekiInput = container.querySelector('.cheki-addon input') as HTMLInputElement
+    expect(chekiInput).toBeTruthy()
+    chekiInput.checked = true
+    chekiInput.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await flush()
+    expect(container.querySelector('.cart-summary')?.textContent).toContain('Tambahan Cheki')
+    expect(container.querySelector('.cart-total')?.textContent).toContain('146.000')
+
+    const submitButton = container.querySelector('.pos-cart > .button') as HTMLButtonElement
+    submitButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await flush()
+    const orderCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/revenue/orders' && (init as RequestInit)?.method === 'POST'
+    )!
+    const payload = JSON.parse(String((orderCall as [string, RequestInit])[1].body))
+    expect(payload.cheki_addon).toBe(true)
+    expect(payload.service_id).toBe(31)
+
+    const receipt = container.querySelector('.receipt-modal') as HTMLElement
+    expect(receipt.textContent).toContain('Tambahan Cheki')
+    expect(receipt.textContent).toContain('146.000')
   })
 
   it('menampilkan pill status maid yang benar dan aman untuk data tanpa kolom status', async () => {

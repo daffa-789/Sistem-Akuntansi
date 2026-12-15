@@ -87,9 +87,9 @@ export function orderTotal(items: OrderItemCalculated[]): number {
   return roundMoney(items.reduce((sum, item) => sum + item.line_total, 0))
 }
 
-/** Total tagihan = total menu + harga layanan maid privat. */
-export function grandTotal(menuSubtotal: number, servicePrice: number): number {
-  return roundMoney(Number(menuSubtotal || 0) + Number(servicePrice || 0))
+/** Total tagihan = total menu + harga layanan maid privat + tambahan cheki. */
+export function grandTotal(menuSubtotal: number, servicePrice: number, chekiPrice = 0): number {
+  return roundMoney(Number(menuSubtotal || 0) + Number(servicePrice || 0) + Number(chekiPrice || 0))
 }
 
 /**

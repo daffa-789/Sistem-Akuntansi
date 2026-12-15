@@ -132,6 +132,10 @@ export class Db {
       if (orderColumns.some((column) => column.name === 'customer_name')) {
         this.db.run('ALTER TABLE revenue_orders DROP COLUMN customer_name')
       }
+      if (!orderColumns.some((column) => column.name === 'cheki_addon')) {
+        this.db.run('ALTER TABLE revenue_orders ADD COLUMN cheki_addon INTEGER NOT NULL DEFAULT 0')
+        this.db.run('ALTER TABLE revenue_orders ADD COLUMN cheki_price REAL NOT NULL DEFAULT 0')
+      }
 
       // Migrasi skema: maid perlu status SIAP / DITUGASKAN / DILAYANI agar
       // daftar pilihan maid di kasir hanya menampilkan yang benar-benar siap.

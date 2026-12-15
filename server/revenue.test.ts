@@ -505,3 +505,50 @@ describe('buku besar dari transaksi kasir', () => {
     expect(cash.debit_balance).toBe(Number(menu[0].unit_price) * 3)
   })
 })
+
+describe('tambahan cheki', () => {
+  it('menolak cheki sebagai paket utama dan mempostingnya sebagai tambahan', async () => {
+    const [menu, table, maid, service, cheki] = [
+      await menuItems(), await tables(), await maids(), await services(), await services()
+    ]
+    const chekiPackage = cheki.find((row) => row.service_code === 'PS-04')!
+    const mainPackage = service.find((row) => row.service_code !== 'PS-04')!
+
+    expectBadRequest(
+      await api('POST', '/api/revenue/orders', {
+        items: [{ menu_item_id: menu[0].id, qty: 1 }],
+        private_service: true,
+        service_id: chekiPackage.id,
+        privacy_table_id: table[0].id,
+        maid_id: maid[0].id
+      }),
+      'Cheki harus dipilih sebagai tambahan'
+    )
+
+    const created = await api('POST', '/api/revenue/orders', {
+      items: [{ menu_item_id: menu[0].id, qty: 1 }],
+      private_service: true,
+      service_id: mainPackage.id,
+      privacy_table_id: table[0].id,
+      maid_id: maid[0].id,
+      cheki_addon: true
+    })
+    expect(created.status).toBe(201)
+    expect(created.payload.order).toMatchObject({ cheki_addon: true, cheki_price: 50_000 })
+    expect(created.payload.total).toBe(
+      Number(menu[0].unit_price) + Number(mainPackage.price) + 50_000
+    )
+
+    await api('POST', `/api/revenue/orders/${created.payload.id}/confirm-maid`, {})
+    const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/complete-service`, {})
+    expect(paid.payload.status).toBe('DIBAYAR')
+    const lines = journalLines(paid.payload.journal_id)
+    const serviceCredits = lines.filter((line) => line.code === '4110').map((line) => line.credit)
+    expect(serviceCredits.sort((a, b) => a - b)).toEqual(
+      [Number(mainPackage.price), 50_000].sort((a, b) => a - b)
+    )
+    expect(lines.reduce((sum, line) => sum + line.debit, 0)).toBe(
+      lines.reduce((sum, line) => sum + line.credit, 0)
+    )
+  })
+})

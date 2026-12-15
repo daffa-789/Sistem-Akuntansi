@@ -183,6 +183,8 @@ CREATE TABLE IF NOT EXISTS revenue_orders (
   service_id INTEGER REFERENCES revenue_private_services(id),
   service_name TEXT NULL,
   service_price REAL NOT NULL DEFAULT 0,
+  cheki_addon INTEGER NOT NULL DEFAULT 0,
+  cheki_price REAL NOT NULL DEFAULT 0,
   privacy_table_id INTEGER REFERENCES revenue_privacy_tables(id),
   maid_id INTEGER REFERENCES revenue_maids(id),
   subtotal_menu REAL NOT NULL DEFAULT 0,

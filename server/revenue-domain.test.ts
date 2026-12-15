@@ -64,6 +64,7 @@ describe('total tagihan dan akun kas', () => {
   it('menambahkan harga layanan maid privat ke total menu', () => {
     expect(grandTotal(49_000, 140_000)).toBe(189_000)
     expect(grandTotal(49_000, 0)).toBe(49_000)
+    expect(grandTotal(49_000, 140_000, 50_000)).toBe(239_000)
   })
 
   it('memetakan metode pembayaran ke akun kas', () => {

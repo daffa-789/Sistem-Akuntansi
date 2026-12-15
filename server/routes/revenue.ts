@@ -268,6 +268,8 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     return {
       ...order,
       private_service: Number(order.private_service) === 1,
+      cheki_addon: Number(order.cheki_addon) === 1,
+      cheki_price: Number(order.cheki_price || 0),
       status_label: STATUS_LABEL[String(order.status)] || order.status,
       payment_label: PAYMENT_LABEL[String(order.payment_method)] || order.payment_method,
       table_code: table?.table_code ?? null,
@@ -282,7 +284,8 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
   function settleOrder(ctx: Ctx, order: AnyRow, paymentMethod: string, paymentDate: string) {
     const subtotal = roundMoney(Number(order.subtotal_menu))
     const servicePrice = roundMoney(Number(order.service_price))
-    const total = grandTotal(subtotal, servicePrice)
+    const chekiPrice = roundMoney(Number(order.cheki_price || 0))
+    const total = grandTotal(subtotal, servicePrice, chekiPrice)
     const cashAccount = accountId(cashAccountCodeFor(paymentMethod))
     const menuAccount = accountId('4100')
     const serviceAccount = accountId('4110')
@@ -326,6 +329,19 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         description: ''
       })
     }
+    if (chekiPrice > 0) {
+      lines.push({
+        account_id: serviceAccount,
+        debit: 0,
+        credit: chekiPrice,
+        memo: `Tambahan Cheki — ${order.order_no}`,
+        line_no: lines.length + 1,
+        source: 'REVENUE',
+        entry_date: paymentDate,
+        voucher_no: '',
+        description: ''
+      })
+    }
     const balanced = assertBalanced(lines)
 
     const descriptionParts = [`Penjualan ${order.order_no}`]
@@ -333,7 +349,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       const tableName = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)).name : ''
       const maidName = order.maid_id ? maidOf(Number(order.maid_id)).name : ''
       descriptionParts.push(
-        `${order.service_name || 'Maid privat'}${tableName ? ` · ${tableName}` : ''}${maidName ? ` · Maid ${maidName}` : ''}`
+        `${order.service_name || 'Maid privat'}${tableName ? ` · ${tableName}` : ''}${maidName ? ` · Maid ${maidName}` : ''}${chekiPrice > 0 ? ' · Tambahan Cheki' : ''}`
       )
     }
 
@@ -571,6 +587,9 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         }
         service = serviceOf(serviceId)
         if (Number(service.is_active) !== 1) throw AppError.badRequest('Layanan maid privat sedang tidak tersedia.')
+        if (String(service.service_code) === 'PS-04') {
+          throw AppError.badRequest('Cheki harus dipilih sebagai tambahan, bukan paket utama.')
+        }
         const tableId = Number(body.privacy_table_id)
         if (!Number.isInteger(tableId) || tableId <= 0) {
           throw AppError.badRequest('Pilih meja privasi untuk layanan maid privat.')
@@ -594,7 +613,18 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         servicePrice = roundMoney(Number(service.price))
       }
 
-      const total = grandTotal(subtotal, servicePrice)
+      let chekiPrice = 0
+      if (privateService && boolField(body, 'cheki_addon')) {
+        const cheki = db
+          .query(
+            "SELECT * FROM revenue_private_services WHERE company_id = ? AND service_code = 'PS-04' AND is_active = 1"
+          )
+          .get(companyId) as AnyRow | null
+        if (!cheki) throw AppError.badRequest('Paket tambahan Cheki tidak tersedia.')
+        chekiPrice = roundMoney(Number(cheki.price))
+      }
+
+      const total = grandTotal(subtotal, servicePrice, chekiPrice)
       let orderId = 0
       let orderNo = ''
       state.db.withTransaction(() => {
@@ -602,13 +632,14 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         const info = db.run(
           `INSERT INTO revenue_orders
             (company_id, order_no, order_date, order_type, payment_method, status, notes,
-             private_service, service_id, service_name, service_price, privacy_table_id,
-             subtotal_menu, total, created_by)
-           VALUES (?, ?, ?, ?, ?, 'MENUNGGU', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             private_service, service_id, service_name, service_price, cheki_addon, cheki_price,
+             privacy_table_id, subtotal_menu, total, created_by)
+           VALUES (?, ?, ?, ?, ?, 'MENUNGGU', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             companyId, orderNo, orderDate, orderType, paymentMethod,
             strField(body, 'notes') || null,
             privateService ? 1 : 0, service?.id ?? null, service?.name ?? null, servicePrice,
+            chekiPrice > 0 ? 1 : 0, chekiPrice,
             table?.id ?? null, subtotal, total, actorOf(ctx).id
           ]
         )
@@ -625,7 +656,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
           'DIBUAT',
           ctx,
           privateService && table && service
-            ? `Pesanan kasir dibuat · ${service.name} · ${table.name}${maid ? ` · Maid ${maid.name}` : ''} (meja privasi ter-check)`
+            ? `Pesanan kasir dibuat · ${service.name} · ${table.name}${maid ? ` · Maid ${maid.name}` : ''}${chekiPrice > 0 ? ' · Tambahan Cheki' : ''} (meja privasi ter-check)`
             : 'Pesanan kasir dibuat'
         )
         audit(ctx, 'REVENUE_ORDER', orderId, 'CREATED', { orderNo, total, privateService })
