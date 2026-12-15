@@ -146,8 +146,7 @@ describe('pesanan reguler', () => {
         { menu_item_id: menu[0].id, qty: 2 },
         { menu_item_id: menu[1].id, qty: 1 }
       ],
-      payment_method: 'TUNAI',
-      customer_name: 'Tamu Reguler'
+      payment_method: 'TUNAI'
     })
     expect(created.status).toBe(201)
     expect(created.payload.status).toBe('MENUNGGU')
@@ -184,7 +183,6 @@ describe('layanan maid privat', () => {
     const created = await api('POST', '/api/revenue/orders', {
       items: [{ menu_item_id: menu[0].id, qty: 1 }],
       payment_method: 'QRIS',
-      customer_name: 'Rina',
       private_service: true,
       service_id: service[1].id,
       privacy_table_id: table[0].id

@@ -210,7 +210,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
   function activeOrderForTable(tableId: number): AnyRow | null {
     return db
       .query(
-        `SELECT o.id, o.order_no, o.status, o.customer_name, o.service_name, m.name AS maid_name
+        `SELECT o.id, o.order_no, o.status, o.service_name, m.name AS maid_name
          FROM revenue_orders o LEFT JOIN revenue_maids m ON m.id = o.maid_id
          WHERE o.company_id = ? AND o.privacy_table_id = ? AND o.status IN ${ACTIVE_SQL}
          ORDER BY o.id DESC LIMIT 1`
@@ -222,7 +222,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
   function activeOrderForMaid(maidId: number, excludeOrderId = 0): AnyRow | null {
     return db
       .query(
-        `SELECT o.id, o.order_no, o.status, o.customer_name, o.service_name
+        `SELECT o.id, o.order_no, o.status, o.service_name
          FROM revenue_orders o
          WHERE o.company_id = ? AND o.maid_id = ? AND o.status IN ${ACTIVE_SQL} AND o.id <> ?
          ORDER BY o.id DESC LIMIT 1`
@@ -428,7 +428,6 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       if (!ORDER_TYPES.includes(orderType as any)) throw AppError.badRequest('Jenis pesanan tidak dikenal.')
       const paymentMethod = strField(body, 'payment_method') || 'TUNAI'
       if (!PAYMENT_METHODS.includes(paymentMethod as any)) throw AppError.badRequest('Metode pembayaran tidak dikenal.')
-      const customerName = (strField(body, 'customer_name') || 'Tamu').slice(0, 80)
 
       const rawItems = Array.isArray(body.items) ? (body.items as AnyRow[]) : []
       if (!rawItems.length) throw AppError.badRequest('Pesanan harus memiliki sedikitnya satu item menu.')
@@ -479,12 +478,12 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         orderNo = nextDocNo('ORD', 'revenue_orders', 'order_no', orderDate)
         const info = db.run(
           `INSERT INTO revenue_orders
-            (company_id, order_no, order_date, customer_name, order_type, payment_method, status, notes,
+            (company_id, order_no, order_date, order_type, payment_method, status, notes,
              private_service, service_id, service_name, service_price, privacy_table_id,
              subtotal_menu, total, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, 'MENUNGGU', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, 'MENUNGGU', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            companyId, orderNo, orderDate, customerName, orderType, paymentMethod,
+            companyId, orderNo, orderDate, orderType, paymentMethod,
             strField(body, 'notes') || null,
             privateService ? 1 : 0, service?.id ?? null, service?.name ?? null, servicePrice,
             table?.id ?? null, subtotal, total, actorOf(ctx).id
@@ -671,7 +670,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       }
       const balanced = assertBalanced(lines)
 
-      const descriptionParts = [`Penjualan ${order.order_no} — ${order.customer_name}`]
+      const descriptionParts = [`Penjualan ${order.order_no}`]
       if (Number(order.private_service) === 1) {
         const tableName = order.privacy_table_id ? tableOf(Number(order.privacy_table_id)).name : ''
         const maidName = order.maid_id ? maidOf(Number(order.maid_id)).name : ''

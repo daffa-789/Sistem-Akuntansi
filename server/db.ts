@@ -111,6 +111,15 @@ export class Db {
         if (s) this.db.run(s)
       }
 
+      // Migrasi skema: field nama pelanggan sudah dihapus dari pesanan.
+      // ALTER TABLE IF EXISTS tidak tersedia di SQLite, jadi periksa PRAGMA.
+      const orderColumns = this.db.query('PRAGMA table_info(revenue_orders)').all() as Array<{
+        name: string
+      }>
+      if (orderColumns.some((column) => column.name === 'customer_name')) {
+        this.db.run('ALTER TABLE revenue_orders DROP COLUMN customer_name')
+      }
+
       this.db.run(
         "INSERT OR IGNORE INTO companies (id, name, currency) VALUES (?, ?, 'IDR')",
         [companyId, companyName]

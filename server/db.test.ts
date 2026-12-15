@@ -49,6 +49,10 @@ describe('Db.bootstrap', () => {
     ]) {
       expect(names).toContain(table)
     }
+    const orderColumns = db.connection.query('PRAGMA table_info(revenue_orders)').all() as Array<{
+      name: string
+    }>
+    expect(orderColumns.map((column) => column.name)).not.toContain('customer_name')
     // Tabel siklus lama yang sudah tidak dipakai tidak boleh muncul lagi.
     expect(names).not.toContain('revenue_customers')
     expect(names).not.toContain('purchase_suppliers')

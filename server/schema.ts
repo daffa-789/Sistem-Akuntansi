@@ -174,7 +174,6 @@ CREATE TABLE IF NOT EXISTS revenue_orders (
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   order_no TEXT NOT NULL,
   order_date TEXT NOT NULL,
-  customer_name TEXT NOT NULL DEFAULT 'Tamu',
   order_type TEXT NOT NULL DEFAULT 'DINE_IN',
   payment_method TEXT NOT NULL DEFAULT 'TUNAI',
   status TEXT NOT NULL DEFAULT 'MENUNGGU',
