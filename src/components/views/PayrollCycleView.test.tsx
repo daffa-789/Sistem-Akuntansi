@@ -333,7 +333,7 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     expect(field.selectionStart).toBe(5)
   })
 
-  it('form karyawan hanya punya bagian Maid tanpa jabatan terpisah', async () => {
+  it('form karyawan menyediakan bagian Maid dan staf kafe lain tanpa jabatan terpisah', async () => {
     render()
     await flush()
     await click('Tambah karyawan')
@@ -345,7 +345,9 @@ describe('PayrollCycleView sesuai BAB V.pptx', () => {
     expect(fieldLabel('Jabatan')).toBeUndefined()
 
     const departmentSelect = fieldLabel('Bagian')?.querySelector('select') as HTMLSelectElement
-    expect(Array.from(departmentSelect.options).map((option) => option.value)).toEqual(['', 'Maid'])
+    expect(Array.from(departmentSelect.options).map((option) => option.value)).toEqual([
+      '', 'Maid', 'Kasir', 'Barista', 'Dapur', 'Manajemen'
+    ])
     expect(departmentSelect.value).toBe('Maid')
   })
 

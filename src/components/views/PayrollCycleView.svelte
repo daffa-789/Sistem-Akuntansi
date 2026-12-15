@@ -53,8 +53,8 @@
     ['Pembayaran', 'Memverifikasi penerima, membayar, dan merekonsiliasi dengan bank.']
   ]
 
-  // Semua pelayan di kafe adalah maid; bagian tunggal "Maid", tanpa jabatan terpisah.
-  const DEPARTMENTS = ['Maid']
+  // Maid adalah pelayan khas kafe; staf lain mengisi kasir, barista, dapur, dan manajemen.
+  const DEPARTMENTS = ['Maid', 'Kasir', 'Barista', 'Dapur', 'Manajemen']
   const BANK_OPTIONS = ['BRI', 'BNI', 'Mandiri', 'BCA', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'Bank Syariah Indonesia', 'Lainnya']
 
   function codeAbbr(value) {

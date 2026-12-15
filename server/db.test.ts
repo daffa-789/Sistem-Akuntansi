@@ -135,17 +135,17 @@ describe('Db.bootstrap', () => {
       .all() as Array<{ name: string; capacity: number }>
     expect(tableRows.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
     expect(tableRows.map((row) => row.capacity)).toEqual([2, 2, 2, 2])
-    expect(count('revenue_maids')).toBe(8)
+    expect(count('revenue_maids')).toBe(4)
     const maidStatuses = (
       db.connection.query('SELECT status FROM revenue_maids ORDER BY maid_code').all() as Array<{
         status: string
       }>
     ).map((row) => row.status)
-    expect(maidStatuses).toEqual(['SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP', 'SIAP'])
-    // Karyawan awal hanya maid, namanya sama dengan daftar maid di modul pendapatan.
+    expect(maidStatuses).toEqual(['SIAP', 'SIAP', 'SIAP', 'SIAP'])
+    // Karyawan awal: 4 maid bernama karakter Hoyoverse + staf pengisi kafe lainnya.
     expect(count('payroll_employees')).toBe(8)
     const employeeRows = db.connection
-      .query('SELECT employee_code, name, department, position, basic_salary, fixed_allowance FROM payroll_employees ORDER BY employee_code')
+      .query('SELECT employee_code, name, department, position, basic_salary, fixed_allowance FROM payroll_employees ORDER BY id')
       .all() as Array<{
         employee_code: string
         name: string
@@ -155,12 +155,15 @@ describe('Db.bootstrap', () => {
         fixed_allowance: number
       }>
     expect(employeeRows.map((row) => row.name)).toEqual([
-      'Sakura', 'Mochi', 'Yuki', 'Hana', 'Aoi', 'Rin', 'Mei', 'Kana'
+      'Furina', 'Firefly', 'Astra', 'Kiana', 'Rina', 'Bima', 'Sari', 'Andi'
     ])
     expect(employeeRows.map((row) => row.employee_code)).toEqual([
-      'MAI-001', 'MAI-002', 'MAI-003', 'MAI-004', 'MAI-005', 'MAI-006', 'MAI-007', 'MAI-008'
+      'MAI-001', 'MAI-002', 'MAI-003', 'MAI-004', 'KAS-001', 'BAR-001', 'DAP-001', 'MAN-001'
     ])
-    expect(employeeRows.every((row) => row.department === 'Maid' && row.position === '')).toBe(true)
+    expect(employeeRows.map((row) => row.department)).toEqual([
+      'Maid', 'Maid', 'Maid', 'Maid', 'Kasir', 'Barista', 'Dapur', 'Manajemen'
+    ])
+    expect(employeeRows.every((row) => row.position === '')).toBe(true)
     expect(employeeRows.every((row) => row.basic_salary > 0 && row.fixed_allowance > 0)).toBe(true)
     expect(count('revenue_private_services')).toBe(4)
     const serviceNames = (
@@ -246,9 +249,13 @@ describe('Db.bootstrap', () => {
     expect(tables.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
     expect(tables.every((row) => row.capacity === 2)).toBe(true)
     const employee = db.connection
-      .query('SELECT employee_code, department, position FROM payroll_employees WHERE name = ?')
-      .get('Sakura') as { employee_code: string; department: string; position: string }
-    expect(employee).toEqual({ employee_code: 'MAI-001', department: 'Maid', position: '' })
+      .query('SELECT employee_code, name, department, position FROM payroll_employees WHERE employee_code = ?')
+      .get('MAI-001') as { employee_code: string; name: string; department: string; position: string }
+    expect(employee).toEqual({ employee_code: 'MAI-001', name: 'Furina', department: 'Maid', position: '' })
+    const legacyMaid = db.connection
+      .query('SELECT name FROM revenue_maids WHERE maid_code = ?')
+      .get('M001') as { name: string }
+    expect(legacyMaid.name).toBe('Furina')
     db.connection.close()
   })
 })

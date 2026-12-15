@@ -113,7 +113,7 @@ describe('data induk kasir', () => {
     expect(table).toHaveLength(4)
     expect(table.every((row) => row.occupied === false)).toBe(true)
     expect(table.map((row) => row.name)).toEqual(['Meja 1', 'Meja 2', 'Meja 3', 'Meja 4'])
-    expect(maid).toHaveLength(8)
+    expect(maid).toHaveLength(4)
     expect(maid.every((row) => row.status === 'SIAP')).toBe(true)
     expect(service).toHaveLength(4)
     expect(service.find((row) => row.service_code === 'PS-04')).toMatchObject({

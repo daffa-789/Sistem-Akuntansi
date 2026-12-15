@@ -52,26 +52,22 @@ export const SEED_TABLES = [
 ] as const
 
 export const SEED_MAIDS = [
-  ['M001', 'Sakura'],
-  ['M002', 'Mochi'],
-  ['M003', 'Yuki'],
-  ['M004', 'Hana'],
-  ['M005', 'Aoi'],
-  ['M006', 'Rin'],
-  ['M007', 'Mei'],
-  ['M008', 'Kana']
+  ['M001', 'Furina'],
+  ['M002', 'Firefly'],
+  ['M003', 'Astra'],
+  ['M004', 'Kiana']
 ] as const
 
-/** Data karyawan awal: hanya maid, namanya sama dengan SEED_MAIDS agar modul pendapatan & penggajian sesuai. */
+/** Data karyawan awal: 4 maid (nama karakter Hoyoverse) + staf pengisi kafe lainnya. */
 export const SEED_EMPLOYEES = [
-  ['MAI-001', 'Sakura', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
-  ['MAI-002', 'Mochi', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
-  ['MAI-003', 'Yuki', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
-  ['MAI-004', 'Hana', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
-  ['MAI-005', 'Aoi', 'Maid', '', 'PKWTT', '2025-11-01', 2_400_000, 200_000, 'BRI', '001234567805'],
-  ['MAI-006', 'Rin', 'Maid', '', 'PKWT', '2026-01-10', 2_300_000, 150_000, 'BCA', '001234567806'],
-  ['MAI-007', 'Mei', 'Maid', '', 'PKWTT', '2026-02-01', 2_300_000, 150_000, 'Mandiri', '001234567807'],
-  ['MAI-008', 'Kana', 'Maid', '', 'PKWT', '2026-03-15', 2_200_000, 150_000, 'BRI', '001234567808']
+  ['MAI-001', 'Furina', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
+  ['MAI-002', 'Firefly', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
+  ['MAI-003', 'Astra', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
+  ['MAI-004', 'Kiana', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
+  ['KAS-001', 'Rina', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
+  ['BAR-001', 'Bima', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
+  ['DAP-001', 'Sari', 'Dapur', '', 'PKWTT', '2025-05-01', 2_700_000, 250_000, 'Mandiri', '001234567807'],
+  ['MAN-001', 'Andi', 'Manajemen', '', 'PKWTT', '2025-01-05', 4_000_000, 500_000, 'BRI', '001234567808']
 ] as const
 
 export const SEED_SERVICES = [
@@ -225,13 +221,31 @@ export class Db {
           [name, companyId, code, name]
         )
       }
-      // Maid bawaan ditambahkan per kode agar maid baru ikut masuk ke database lama.
+      // Maid bawaan memakai nama karakter Hoyoverse; nama seed lama ikut diperbarui.
+      const LEGACY_MAID_NAMES: Record<string, string> = {
+        M001: 'Sakura', M002: 'Mochi', M003: 'Yuki', M004: 'Hana'
+      }
       for (const [code, name] of SEED_MAIDS) {
+        const oldName = LEGACY_MAID_NAMES[code]
+        if (oldName) {
+          this.db.run(
+            `UPDATE revenue_maids SET name = ?, updated_at = datetime('now','localtime')
+             WHERE company_id = ? AND maid_code = ? AND name = ?`,
+            [name, companyId, code, oldName]
+          )
+        }
         this.db.run(
           'INSERT OR IGNORE INTO revenue_maids (company_id, maid_code, name) VALUES (?, ?, ?)',
           [companyId, code, name]
         )
       }
+      // Maid tambahan lama (M005–M008) dilepas bila tidak dipakai pesanan mana pun.
+      this.db.run(
+        `DELETE FROM revenue_maids
+         WHERE company_id = ? AND maid_code IN ('M005', 'M006', 'M007', 'M008')
+           AND NOT EXISTS (SELECT 1 FROM revenue_orders o WHERE o.maid_id = revenue_maids.id)`,
+        [companyId]
+      )
       // Rapikan karyawan lama: bagian Pelayanan -> Maid tanpa jabatan, kode PEL-MAI-xxx -> MAI-xxx.
       for (let index = 0; index < SEED_EMPLOYEES.length; index += 1) {
         const newCode = SEED_EMPLOYEES[index][0]
@@ -250,6 +264,37 @@ export class Db {
          WHERE company_id = ? AND department = 'Pelayanan'`,
         [companyId]
       )
+      // Ganti nama karyawan maid lama ke nama Hoyoverse.
+      const LEGACY_EMPLOYEE_NAMES = ['Sakura', 'Mochi', 'Yuki', 'Hana']
+      for (let index = 0; index < LEGACY_EMPLOYEE_NAMES.length; index += 1) {
+        this.db.run(
+          `UPDATE payroll_employees SET name = ?, updated_at = datetime('now','localtime')
+           WHERE company_id = ? AND employee_code = ? AND name = ?`,
+          [SEED_EMPLOYEES[index][1], companyId, SEED_EMPLOYEES[index][0], LEGACY_EMPLOYEE_NAMES[index]]
+        )
+      }
+      // Karyawan maid tambahan lama (MAI-005..008) diubah menjadi staf non-maid.
+      const LEGACY_EXTRA_EMPLOYEES = ['Aoi', 'Rin', 'Mei', 'Kana']
+      for (let index = 0; index < LEGACY_EXTRA_EMPLOYEES.length; index += 1) {
+        const oldCode = `MAI-${String(index + 5).padStart(3, '0')}`
+        const [
+          code, name, department, position, employment, joinDate,
+          basicSalary, fixedAllowance, bankName, bankAccount
+        ] = SEED_EMPLOYEES[index + 4]
+        this.db.run(
+          `UPDATE payroll_employees
+           SET employee_code = ?, name = ?, department = ?, position = ?, employment_type = ?,
+               join_date = ?, bank_name = ?, bank_account = ?, basic_salary = ?, fixed_allowance = ?,
+               updated_at = datetime('now','localtime')
+           WHERE company_id = ? AND employee_code = ? AND name = ?
+             AND NOT EXISTS (SELECT 1 FROM payroll_employees WHERE company_id = ? AND employee_code = ?)`,
+          [
+            code, name, department, position, employment, joinDate,
+            bankName, bankAccount, basicSalary, fixedAllowance,
+            companyId, oldCode, LEGACY_EXTRA_EMPLOYEES[index], companyId, code
+          ]
+        )
+      }
       // Karyawan bawaan ditambahkan per kode; data lama tidak ditimpa.
       for (const [
         code, name, department, position, employment, joinDate,
