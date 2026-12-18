@@ -60,18 +60,7 @@
             <Icon name="UserCheck" size={14} /> Tugaskan Maid
           </Button>
         </div>
-      {:else if order.status === 'DITUGASKAN'}
-        <Button small disabled={busy} onclick={() => confirmMaid(order)}>
-          <Icon name="Check" size={14} /> Konfirmasi Maid Masuk
-        </Button>
-      {:else if order.status === 'DILAYANI'}
-        <Button small disabled={busy} onclick={() => completeService(order)}>
-          <Icon name="Check" size={14} /> Selesaikan Layanan
-        </Button>
-        <p class="order-hint">
-          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck, layanan selesai, dan maid kembali siap.
-        </p>
-      {:else if order.status === 'SELESAI' || (order.status === 'MENUNGGU' && !order.private_service)}
+      {:else if order.status === 'DITUGASKAN' || (order.status === 'MENUNGGU' && !order.private_service)}
         <div class="inline-field">
           <select
             class="input"
@@ -87,8 +76,19 @@
             <Icon name="Receipt" size={14} /> Bayar &amp; Cetak Kwitansi
           </Button>
         </div>
+      {:else if order.status === 'DIBAYAR' && order.private_service && !order.service_ended_at}
+        <Button small disabled={busy} onclick={() => confirmMaid(order)}>
+          <Icon name="Check" size={14} /> Konfirmasi Maid Masuk
+        </Button>
+      {:else if order.status === 'DILAYANI'}
+        <Button small disabled={busy} onclick={() => completeService(order)}>
+          <Icon name="Check" size={14} /> Selesaikan Layanan
+        </Button>
+        <p class="order-hint">
+          <Icon name="Info" size={12} /> Maid melapor ke kasir setelah layanan selesai; kasir menekan tombol ini agar meja privasi ter-uncheck, layanan selesai, dan maid kembali siap.
+        </p>
       {/if}
-      {#if order.status === 'DIBAYAR'}
+      {#if order.invoice_no}
         <Button variant="secondary" small onclick={() => onReceipt(order)}>
           <Icon name="Printer" size={14} /> Cetak kwitansi
         </Button>
@@ -106,7 +106,13 @@
       </p>
     {:else if order.status === 'DILAYANI'}
       <p class="order-foot"><Icon name="Clock" size={13} /> Mulai dilayani {timeText(order.service_started_at)} · {order.maid_name || '—'}</p>
+      {#if order.invoice_no}
+        <p class="order-foot"><Icon name="CheckCircle2" size={13} /> Lunas · Faktur {order.invoice_no} · {order.payment_label}</p>
+      {/if}
     {:else if order.status === 'SELESAI'}
       <p class="order-foot"><Icon name="CheckCircle2" size={13} /> Layanan selesai {timeText(order.service_ended_at)} · meja {order.table_name || '—'} sudah tersedia kembali</p>
+      {#if order.invoice_no}
+        <p class="order-foot"><Icon name="Receipt" size={13} /> Lunas · Faktur {order.invoice_no} · {order.payment_label}</p>
+      {/if}
     {/if}
   </article>

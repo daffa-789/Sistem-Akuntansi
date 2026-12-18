@@ -198,25 +198,24 @@ Menu/table/maid bawaan di-seed `server/db.ts` bila tabel kosong.
 Alur pesanan (status di `revenue_orders.status`):
 
 ```
-POST /orders ──> MENUNGGU ──assign-maid──> DITUGASKAN ──confirm-maid──> DILAYANI
-                                                              │                    │
-                       DIBATALKAN <──cancel (MENUNGGU/DITUGASKAN saja)    complete-service
-                                                              │                    ▼
-                              bayar hanya dari MENUNGGU ──pay──> DIBAYAR ◀── SELESAI
-                              (non-privat)              (layanan privat wajib SELESAI dulu)
+Reguler : POST /orders ──> MENUNGGU ──pay──> DIBAYAR (selesai)
+Privat  : POST /orders ──> DITUGASKAN ──pay (bayar di awal)──> DIBAYAR
+          ──confirm-maid──> DILAYANI ──complete-service──> SELESAI
+          (DIBATALKAN hanya dari MENUNGGU/DITUGASKAN sebelum dibayar)
 ```
 
 | Langkah | Endpoint | Peran | Efek penting |
 |---|---|---|---|
-| Buat pesanan | `POST /api/revenue/orders` | ADMIN, KASIR | Status `MENUNGGU`; item menu + opsi tambahan (mis. cheki) |
-| Tugaskan maid | `POST .../orders/:id/assign-maid` | ADMIN, KASIR | Status `DITUGASKAN`; maid `SIAP→DITUGASKAN`; meja terikat |
-| Maid datang | `POST .../orders/:id/confirm-maid` | ADMIN, KASIR, MAID | Status `DILAYANI`, `service_started_at` terisi |
-| Selesai layanan | `POST .../orders/:id/complete-service` | ADMIN, KASIR, MAID | Status `SELESAI`, maid bebas lagi |
-| Bayar | `POST .../orders/:id/pay` | ADMIN, KASIR | Status `DIBAYAR`, nomor faktur terbit, **jurnal pendapatan terposting** |
+| Buat pesanan | `POST /api/revenue/orders` | ADMIN, KASIR | Reguler: `MENUNGGU`. Privat (wajib paket + meja + maid): `DITUGASKAN`, meja terikat, maid `DITUGASKAN` |
+| Tugaskan maid | `POST .../orders/:id/assign-maid` | ADMIN, KASIR | Untuk pesanan privat lama tanpa maid; status `DITUGASKAN` |
+| Bayar di awal | `POST .../orders/:id/pay` | ADMIN, KASIR | Reguler dari `MENUNGGU`; privat dari `DITUGASKAN`. Status `DIBAYAR`, nomor faktur/kwitansi terbit, **jurnal pendapatan terposting** |
+| Maid datang | `POST .../orders/:id/confirm-maid` | ADMIN, KASIR, MAID | Hanya setelah lunas (`DIBAYAR`); status `DILAYANI`, `service_started_at` terisi |
+| Selesai layanan | `POST .../orders/:id/complete-service` | ADMIN, KASIR, MAID | Status `SELESAI`, meja & maid dilepas. Tanpa jurnal baru (sudah lunas di awal) |
 | Batalkan | `POST .../orders/:id/cancel` | ADMIN, KASIR | Hanya dari `MENUNGGU`/`DITUGASKAN`; maid & meja otomatis dilepas |
 
-Guard bayar: pesanan privat wajib `SELESAI`; pesanan reguler hanya boleh dibayar
-dari `MENUNGGU`. Pembayaran ganda ditolak (status `DIBAYAR` / `DIBATALKAN` ditolak).
+Guard bayar: pesanan privat wajib `DITUGASKAN` (maid sudah dipilih) dan belum
+lunas; `confirm-maid` menolak pesanan yang belum dibayar. Pesanan privat berstatus
+`DIBAYAR` tetap memegang meja & maid sampai `SELESAI`. Pembayaran ganda ditolak.
 
 ### 6.3 Sistem Penggajian / SDM (`server/routes/payroll.ts`)
 
@@ -231,8 +230,8 @@ Periode: DRAFT ──input kehadiran──> run (hitung) ──controls OK──
 |---|---|---|
 | Data karyawan | `GET/POST /api/payroll/employees` | Perubahan **tidak** lewat PUT langsung; `PUT/DELETE` ditolak — pakai change-request |
 | Minta perubahan | `POST /api/payroll/change-requests`, `POST .../:id/decide` | Menjadi `INACTIVE` wajib punya `exit_date` (dari kandidat/applied) |
-| Periode & input | `POST /api/payroll/periods`, `PUT .../periods/:id/inputs/:employeeId` | Hanya saat `DRAFT`; kehadiran, lembur, prorata masa kerja |
-| Hitung gaji | `POST .../periods/:id/run` | Gaji pokok, tunjangan, lembur 1.5×/2×, THR prorata, BPJS, PPh 21 TER/Pasal 17 + YTD; run ulang = versi baru, riwayat tidak dihapus |
+| Periode & input | `POST /api/payroll/periods`, `PUT .../periods/:id/inputs/:employeeId` | Hanya saat `DRAFT`; kehadiran, keterlambatan, prorata masa kerja |
+| Hitung gaji | `POST .../periods/:id/run` | Gaji pokok, tunjangan, potongan absen, THR prorata, BPJS, PPh 21 TER/Pasal 17 + YTD; run ulang = versi baru, riwayat tidak dihapus |
 | Pengendalian | `GET/POST .../periods/:id/controls` | Verifikasi daftar penerima + rekonsiliasi gaji–akuntansi–bank |
 | Setujui | `POST .../periods/:id/approve` | Validasi hasil run terbaru → `APPROVED` + **jurnal akrual** |
 | Bayar | `POST .../periods/:id/pay` | Syarat kedua kontrol OK → `PAID` + **jurnal pembayaran** |

@@ -252,7 +252,7 @@ describe('pesanan reguler', () => {
 })
 
 describe('layanan maid privat', () => {
-  it('mewajibkan maid saat membuat pesanan privat, menugaskan otomatis, lalu mengembalikan maid ke SIAP saat layanan selesai', async () => {
+  it('mewajibkan maid saat membuat pesanan privat, bayar di awal, lalu maid melayani sampai selesai', async () => {
     const [menu, table, maid, service] = [
       await menuItems(),
       await tables(),
@@ -284,6 +284,7 @@ describe('layanan maid privat', () => {
     expect(created.payload.private_service).toBe(true)
     expect(created.payload.status).toBe('DITUGASKAN')
     expect(created.payload.maid_name).toBe(maid[0].name)
+    expect(created.payload.order.invoice_no).toBeNull()
 
     // Meja privasi ter-check dan maid langsung ditugaskan dalam transaksi yang sama.
     const occupied = (await tables()).find((row) => row.id === table[0].id)
@@ -315,10 +316,37 @@ describe('layanan maid privat', () => {
       'sedang bertugas'
     )
 
-    // Layanan privat tidak boleh dibayar sebelum selesai.
+    // Maid belum boleh melayani sebelum pesanan dibayar di awal.
+    expectBadRequest(
+      await api('POST', `/api/revenue/orders/${created.payload.id}/confirm-maid`),
+      'harus dibayar terlebih dahulu'
+    )
+
+    // Bayar di awal: faktur terbit, jurnal pendapatan diposting, meja & maid tetap terikat.
+    const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {})
+    expect(paid.status).toBe(200)
+    expect(paid.payload.status).toBe('DIBAYAR')
+    expect(paid.payload.invoice_no).toContain('FJ-')
+    expect(paid.payload.order.invoice_no).toBe(paid.payload.invoice_no)
+    expect(paid.payload.order.paid_at).toBeTruthy()
+    expect((await tables()).find((row) => row.id === table[0].id).occupied).toBe(true)
+    expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DITUGASKAN')
+
+    const lines = journalLines(paid.payload.journal_id)
+    const servicePrice = Number(service[1].price)
+    expect(lines[0].code).toBe('1110')
+    expect(lines[0].debit).toBe(Number(menu[0].unit_price) + servicePrice)
+    expect(lines.find((line) => line.code === '4100')?.credit).toBe(Number(menu[0].unit_price))
+    expect(lines.find((line) => line.code === '4110')?.credit).toBe(servicePrice)
+
+    // Pembayaran ulang ditolak dan pesanan lunas tidak dapat dibatalkan.
     expectBadRequest(
       await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {}),
-      'harus selesai sebelum pesanan dibayar'
+      'sudah dibayar'
+    )
+    expectBadRequest(
+      await api('POST', `/api/revenue/orders/${created.payload.id}/cancel`),
+      'tidak dapat dibatalkan'
     )
 
     // Konfirmasi maid masuk -> pesanan dan maid sama-sama DILAYANI.
@@ -326,40 +354,29 @@ describe('layanan maid privat', () => {
     expect(confirmed.payload.status).toBe('DILAYANI')
     expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('DILAYANI')
 
+    // Selesaikan layanan: meja & maid dilepas, faktur tetap sama.
     const completed = await api('POST', `/api/revenue/orders/${created.payload.id}/complete-service`)
     expect(completed.status).toBe(200)
-    expect(completed.payload.status).toBe('DIBAYAR')
+    expect(completed.payload.status).toBe('SELESAI')
     expect(completed.payload.table_released).toBe(true)
-    expect(completed.payload.invoice_no).toContain('FJ-')
+    expect(completed.payload.invoice_no).toBe(paid.payload.invoice_no)
 
     // Meja privasi otomatis ter-uncheck dan maid kembali SIAP setelah layanan selesai.
     const released = (await tables()).find((row) => row.id === table[0].id)
     expect(released.occupied).toBe(false)
     expect((await maids()).find((row) => row.id === maid[0].id).status).toBe('SIAP')
 
-    // Layanan privat langsung lunas saat diselesaikan (dibayar di awal pesanan),
-    // jadi pembayaran ulang ditolak dan kwitansi sudah membawa data lengkap.
-    expectBadRequest(
-      await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {}),
-      'sudah dibayar'
-    )
     expect(completed.payload.order).toMatchObject({
       id: created.payload.id,
-      status: 'DIBAYAR',
-      invoice_no: completed.payload.invoice_no,
+      status: 'SELESAI',
+      invoice_no: paid.payload.invoice_no,
       payment_method: 'QRIS',
       table_name: 'Meja 1',
       maid_name: maid[0].name,
       service_name: service[1].name
     })
     expect(completed.payload.order.items).toHaveLength(1)
-    expect(completed.payload.order.total).toBe(Number(menu[0].unit_price) + Number(service[1].price))
-
-    const lines = journalLines(completed.payload.journal_id)
-    const servicePrice = Number(service[1].price)
-    expect(lines[0].code).toBe('1110')
-    expect(lines[0].debit).toBe(Number(menu[0].unit_price) + servicePrice)
-    expect(lines.find((line) => line.code === '4110')?.credit).toBe(servicePrice)
+    expect(completed.payload.order.total).toBe(Number(menu[0].unit_price) + servicePrice)
   })
 
   it('menugaskan maid lewat assign-maid untuk pesanan privat lama dan melepasnya saat dibatalkan', async () => {
@@ -539,8 +556,8 @@ describe('tambahan cheki', () => {
       Number(menu[0].unit_price) + Number(mainPackage.price) + 50_000
     )
 
-    await api('POST', `/api/revenue/orders/${created.payload.id}/confirm-maid`, {})
-    const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/complete-service`, {})
+    const paid = await api('POST', `/api/revenue/orders/${created.payload.id}/pay`, {})
+    expect(paid.status).toBe(200)
     expect(paid.payload.status).toBe('DIBAYAR')
     const lines = journalLines(paid.payload.journal_id)
     const serviceCredits = lines.filter((line) => line.code === '4110').map((line) => line.credit)
@@ -550,5 +567,12 @@ describe('tambahan cheki', () => {
     expect(lines.reduce((sum, line) => sum + line.debit, 0)).toBe(
       lines.reduce((sum, line) => sum + line.credit, 0)
     )
+
+    // Setelah lunas, maid tetap bisa melayani sampai selesai tanpa jurnal kedua.
+    const confirmed = await api('POST', `/api/revenue/orders/${created.payload.id}/confirm-maid`, {})
+    expect(confirmed.payload.status).toBe('DILAYANI')
+    const completed = await api('POST', `/api/revenue/orders/${created.payload.id}/complete-service`, {})
+    expect(completed.payload.status).toBe('SELESAI')
+    expect(completed.payload.invoice_no).toBe(paid.payload.invoice_no)
   })
 })

@@ -1,10 +1,10 @@
 // Endpoint Siklus Pendapatan Flaekis SIA (BAB V.pptx bagian B).
 //
 // Alur kasir:
-//   pesanan (menu + opsional layanan maid privat & meja privasi)
-//   -> tugaskan maid -> konfirmasi maid masuk melayani
-//   -> layanan selesai (meja privasi otomatis ter-uncheck / tersedia)
-//   -> bayar (faktur + jurnal pendapatan diposting ke buku besar).
+//   pesanan reguler: pesan menu -> bayar (faktur, kwitansi, jurnal pendapatan).
+//   layanan maid privat: pesan menu + pilih paket, maid, dan meja privasi
+//   -> bayar di awal (faktur, kwitansi, jurnal pendapatan)
+//   -> konfirmasi maid masuk melayani -> layanan selesai (meja tersedia kembali).
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -27,7 +27,10 @@ type AnyRow = Record<string, any>
 type Handler = (ctx: Ctx) => Response | Promise<Response>
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const ACTIVE_SQL = "('MENUNGGU','DITUGASKAN','DILAYANI')"
+// Pesanan yang masih memegang meja/maid: antrean aktif, ditambah pesanan privat
+// yang sudah dibayar di awal tetapi layanannya belum selesai.
+const ACTIVE_WHERE =
+  "(o.status IN ('MENUNGGU','DITUGASKAN','DILAYANI') OR (o.status = 'DIBAYAR' AND o.private_service = 1 AND o.service_ended_at IS NULL))"
 const MAX_MENU_PHOTO_BYTES = 5 * 1024 * 1024
 const MENU_PHOTO_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif'])
 const MASTER_ROLES = ['ADMIN', 'KASIR']
@@ -218,7 +221,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       .query(
         `SELECT o.id, o.order_no, o.status, o.service_name, m.name AS maid_name
          FROM revenue_orders o LEFT JOIN revenue_maids m ON m.id = o.maid_id
-         WHERE o.company_id = ? AND o.privacy_table_id = ? AND o.status IN ${ACTIVE_SQL}
+         WHERE o.company_id = ? AND o.privacy_table_id = ? AND ${ACTIVE_WHERE}
          ORDER BY o.id DESC LIMIT 1`
       )
       .get(companyId, tableId) as AnyRow | null
@@ -230,7 +233,7 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       .query(
         `SELECT o.id, o.order_no, o.status, o.service_name
          FROM revenue_orders o
-         WHERE o.company_id = ? AND o.maid_id = ? AND o.status IN ${ACTIVE_SQL} AND o.id <> ?
+         WHERE o.company_id = ? AND o.maid_id = ? AND ${ACTIVE_WHERE} AND o.id <> ?
          ORDER BY o.id DESC LIMIT 1`
       )
       .get(companyId, maidId, excludeOrderId) as AnyRow | null
@@ -534,8 +537,14 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       const rows = db
         .query(
           `SELECT * FROM revenue_orders WHERE company_id = ?
-           ORDER BY CASE status WHEN 'MENUNGGU' THEN 0 WHEN 'DITUGASKAN' THEN 1 WHEN 'DILAYANI' THEN 2
-             WHEN 'SELESAI' THEN 3 WHEN 'DIBAYAR' THEN 4 ELSE 5 END,
+           ORDER BY CASE
+             WHEN status = 'MENUNGGU' THEN 0
+             WHEN status = 'DITUGASKAN' THEN 1
+             WHEN status = 'DIBAYAR' AND private_service = 1 AND service_ended_at IS NULL THEN 2
+             WHEN status = 'DILAYANI' THEN 3
+             WHEN status = 'SELESAI' THEN 4
+             WHEN status = 'DIBAYAR' THEN 5
+             ELSE 6 END,
              order_date DESC, id DESC`
         )
         .all(companyId) as AnyRow[]
@@ -723,11 +732,20 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     ['POST', '/api/revenue/orders/:id/confirm-maid', (ctx) => {
       assertRole(ctx, ['ADMIN', 'KASIR', 'MAID'], 'Konfirmasi maid masuk dilakukan kasir atau maid.')
       const order = orderOf(intParam(ctx, 'id'))
+      if (Number(order.private_service) !== 1) {
+        throw AppError.badRequest('Pesanan ini tidak memakai layanan maid privat.')
+      }
       if (order.status === 'MENUNGGU') {
         throw AppError.badRequest('Pilih dan tugaskan maid terlebih dahulu sebelum konfirmasi masuk.')
       }
+      if (order.status === 'DITUGASKAN') {
+        throw AppError.badRequest('Pesanan harus dibayar terlebih dahulu sebelum maid melayani.')
+      }
       if (order.status === 'DILAYANI') throw AppError.badRequest('Maid sudah dikonfirmasi masuk untuk pesanan ini.')
-      if (order.status !== 'DITUGASKAN') {
+      if (order.status === 'SELESAI' || order.service_ended_at) {
+        throw AppError.badRequest('Layanan pesanan ini sudah selesai.')
+      }
+      if (order.status !== 'DIBAYAR' || !order.invoice_no) {
         throw AppError.badRequest('Pesanan tidak menunggu konfirmasi maid masuk.')
       }
       const maid = maidOf(Number(order.maid_id))
@@ -764,7 +782,11 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       const paymentDate = String(order.order_date)
       if (!isValidDate(paymentDate)) throw AppError.badRequest('Tanggal pembayaran tidak valid.')
       const endedAt = localTimestamp()
-      let settlement = { journalId: 0, invoiceNo: '', total: 0 }
+      let settlement = {
+        journalId: Number(order.journal_id || 0),
+        invoiceNo: String(order.invoice_no || ''),
+        total: roundMoney(Number(order.total || 0))
+      }
       state.db.withTransaction(() => {
         db.run(
           `UPDATE revenue_orders SET status = 'SELESAI', service_ended_at = ?,
@@ -784,12 +806,20 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
           orderNo: order.order_no,
           table: table?.name ?? null
         })
-        // Layanan privat dibayar saat pesanan dibuat, jadi penyelesaian langsung melunasi pesanan.
-        settlement = settleOrder(ctx, order, paymentMethod, paymentDate)
+        // Kompatibilitas data lama: pesanan yang belum sempat dibayar di awal
+        // dilunasi saat layanan diselesaikan agar buku besar tetap lengkap.
+        if (!order.invoice_no) {
+          settlement = settleOrder(ctx, order, paymentMethod, paymentDate)
+          db.run(
+            `UPDATE revenue_orders SET status = 'SELESAI', updated_at = datetime('now','localtime')
+             WHERE id = ? AND company_id = ?`,
+            [order.id, companyId]
+          )
+        }
       })
       return Response.json({
         ok: true,
-        status: 'DIBAYAR',
+        status: 'SELESAI',
         service_ended_at: endedAt,
         table_released: Boolean(table),
         invoice_no: settlement.invoiceNo,
@@ -806,12 +836,16 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
       // bersamaan tidak bisa sama-sama lolos dan memposting jurnal ganda.
       const body = await readJson(ctx.req)
       const order = orderOf(intParam(ctx, 'id'))
-      if (order.status === 'DIBAYAR') throw AppError.badRequest('Pesanan ini sudah dibayar.')
       if (order.status === 'DIBATALKAN') throw AppError.badRequest('Pesanan yang dibatalkan tidak dapat dibayar.')
-      if (Number(order.private_service) === 1 && order.status !== 'SELESAI') {
-        throw AppError.badRequest('Layanan maid privat harus selesai sebelum pesanan dibayar.')
-      }
-      if (Number(order.private_service) !== 1 && order.status !== 'MENUNGGU') {
+      if (order.invoice_no) throw AppError.badRequest('Pesanan ini sudah dibayar.')
+      if (Number(order.private_service) === 1) {
+        if (order.status === 'MENUNGGU') {
+          throw AppError.badRequest('Pilih dan tugaskan maid terlebih dahulu sebelum pembayaran.')
+        }
+        if (order.status !== 'DITUGASKAN') {
+          throw AppError.badRequest('Pesanan tidak dapat dibayar pada status ini.')
+        }
+      } else if (order.status !== 'MENUNGGU') {
         throw AppError.badRequest('Pesanan belum dapat dibayar.')
       }
 

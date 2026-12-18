@@ -37,6 +37,7 @@ const serviceFixture = [
   { id: 34, service_code: 'PS-04', name: 'Cheki', description: 'Sesi foto polaroid bersama maid.', duration_min: 15, price: 50000, is_active: 1 }
 ]
 
+// Layanan privat dibayar di awal: DIBAYAR = lunas, maid belum masuk melayani.
 const paidOrder = {
   id: 101,
   order_no: 'ORD-202612-001',
@@ -55,6 +56,8 @@ const paidOrder = {
   total: 96000,
   invoice_no: 'FJ-202612-001',
   paid_at: '2026-12-15 11:58:00',
+  service_started_at: null,
+  service_ended_at: null,
   items: [{ id: 1, description: 'Ube Matcha', qty: 1, unit_price: 21000, line_total: 21000 }]
 }
 
@@ -64,19 +67,32 @@ const servedOrder = {
   order_no: 'ORD-202612-002',
   status: 'SELESAI',
   status_label: 'Layanan selesai',
-  invoice_no: null,
-  paid_at: null,
+  invoice_no: 'FJ-202612-003',
+  paid_at: '2026-12-15 12:00:00',
+  service_started_at: '2026-12-15 12:01:00',
   service_ended_at: '2026-12-15 12:03:00'
 }
 
 const dilayaniOrder = {
-  ...servedOrder,
+  ...paidOrder,
   id: 103,
   order_no: 'ORD-202612-004',
   status: 'DILAYANI',
   status_label: 'Sedang dilayani',
+  invoice_no: 'FJ-202612-004',
+  paid_at: '2026-12-15 11:59:00',
   service_started_at: '2026-12-15 12:00:00',
   service_ended_at: null
+}
+
+const unpaidPrivateOrder = {
+  ...paidOrder,
+  id: 104,
+  order_no: 'ORD-202612-005',
+  status: 'DITUGASKAN',
+  status_label: 'Maid ditugaskan',
+  invoice_no: null,
+  paid_at: null
 }
 
 let ordersState: any[]
@@ -209,15 +225,15 @@ beforeEach(() => {
         })
       }
     }
-    if (method === 'POST' && (url.endsWith('/pay') || url.endsWith('/complete-service'))) {
+    if (method === 'POST' && url.endsWith('/pay')) {
       const id = Number(url.split('/').slice(-2)[0])
-      const source = ordersState.find((order) => order.id === id) || servedOrder
+      const source = ordersState.find((order) => order.id === id) || paidOrder
       const paid = {
         ...source,
         status: 'DIBAYAR',
         status_label: 'Dibayar',
-        invoice_no: 'FJ-202612-002',
-        paid_at: '2026-12-15 12:05:00',
+        invoice_no: source.invoice_no || 'FJ-202612-009',
+        paid_at: source.paid_at || '2026-12-15 12:05:00',
         payment_label: 'Tunai'
       }
       ordersState = ordersState.map((order) => (order.id === id ? paid : order))
@@ -229,6 +245,38 @@ beforeEach(() => {
         total: paid.total,
         payment_method: 'TUNAI',
         order: paid
+      })
+    }
+    if (method === 'POST' && url.endsWith('/confirm-maid')) {
+      const id = Number(url.split('/').slice(-2)[0])
+      const source = ordersState.find((order) => order.id === id) || paidOrder
+      const started = {
+        ...source,
+        status: 'DILAYANI',
+        status_label: 'Sedang dilayani',
+        service_started_at: '2026-12-15 12:06:00'
+      }
+      ordersState = ordersState.map((order) => (order.id === id ? started : order))
+      return ok({ ok: true, status: 'DILAYANI', service_started_at: started.service_started_at })
+    }
+    if (method === 'POST' && url.endsWith('/complete-service')) {
+      const id = Number(url.split('/').slice(-2)[0])
+      const source = ordersState.find((order) => order.id === id) || dilayaniOrder
+      const completed = {
+        ...source,
+        status: 'SELESAI',
+        status_label: 'Layanan selesai',
+        service_ended_at: '2026-12-15 12:10:00'
+      }
+      ordersState = ordersState.map((order) => (order.id === id ? completed : order))
+      return ok({
+        ok: true,
+        status: 'SELESAI',
+        invoice_no: completed.invoice_no,
+        journal_id: 7,
+        total: completed.total,
+        payment_method: 'TUNAI',
+        order: completed
       })
     }
     if (method === 'GET' && url.startsWith('/api/revenue/orders/')) {
@@ -404,35 +452,51 @@ describe('RevenueCycleView', () => {
     expect(cards.find((card) => card.text.includes('Yuki'))?.className).toContain('is-done')
   })
 
-  it('menyelesaikan layanan privat langsung lunas tanpa membuka kwitansi lagi', async () => {
-    ordersState = [dilayaniOrder, servedOrder, paidOrder]
+  it('membayar di awal lalu konfirmasi maid dan selesaikan layanan tanpa kwitansi otomatis', async () => {
+    ordersState = [unpaidPrivateOrder, paidOrder, dilayaniOrder, servedOrder]
     render({ view: 'pesanan' })
     await flush()
 
-    expect(container.textContent).toContain('Maid melapor ke kasir setelah layanan selesai')
+    const cardOf = (orderNo: string) =>
+      Array.from(container.querySelectorAll('.order-card')).find((card) =>
+        card.textContent?.includes(orderNo)
+      ) as HTMLElement
 
-    // Selesaikan layanan DILAYANI -> pesanan langsung DIBAYAR, tanpa modal cetak lagi.
-    await click('Selesaikan Layanan')
+    // Pesanan privat belum dibayar: tombol bayar di awal tersedia, belum bisa konfirmasi maid.
+    const unpaidCard = cardOf('ORD-202612-005')
+    expect(unpaidCard.textContent).toContain('Bayar & Cetak Kwitansi')
+    expect(unpaidCard.textContent).not.toContain('Konfirmasi Maid Masuk')
+    await click('Bayar & Cetak Kwitansi', unpaidCard)
+    expect((container.querySelector('.receipt-modal') as HTMLElement).textContent).toContain('Kwitansi FJ-202612-009')
+    await click('Tutup', container.querySelector('.receipt-modal') as HTMLElement)
+
+    // Setelah lunas: kartu menampilkan konfirmasi maid + cetak kwitansi.
+    const paidCard = cardOf('ORD-202612-005')
+    expect(paidCard.textContent).toContain('Konfirmasi Maid Masuk')
+    expect(paidCard.textContent).toContain('Cetak kwitansi')
+    expect(paidCard.textContent).toContain('FJ-202612-009')
+
+    // Pesanan lunas yang belum dilayani bisa dikonfirmasi maid masuk.
+    const awaitingCard = cardOf('ORD-202612-001')
+    await click('Konfirmasi Maid Masuk', awaitingCard)
+    expect(cardOf('ORD-202612-001').textContent).toContain('Selesaikan Layanan')
+
+    // Selesaikan layanan DILAYANI -> SELESAI tanpa modal cetak otomatis.
+    expect(container.textContent).toContain('Maid melapor ke kasir setelah layanan selesai')
+    await click('Selesaikan Layanan', cardOf('ORD-202612-004'))
     expect(container.querySelector('.receipt-modal')).toBeNull()
     expect(document.body.classList.contains('receipt-print')).toBe(false)
-    const completedCard = Array.from(container.querySelectorAll('.order-card')).find((card) =>
-      card.textContent?.includes('ORD-202612-004')
-    ) as HTMLElement
-    expect(completedCard).toBeTruthy()
-    expect(completedCard.textContent).toContain('Dibayar')
-    expect(completedCard.textContent).toContain('FJ-202612-002')
+    const completedCard = cardOf('ORD-202612-004')
+    expect(completedCard.textContent).toContain('Layanan selesai')
+    expect(completedCard.textContent).toContain('FJ-202612-004')
 
-    // Kartu pesanan DIBAYAR tetap bisa mencetak ulang kwitansi secara manual.
-    const paidCard = Array.from(container.querySelectorAll('.order-card')).find((card) =>
-      card.textContent?.includes('ORD-202612-001')
-    ) as HTMLElement
-    expect(paidCard).toBeTruthy()
-    await click('Cetak kwitansi', paidCard)
-    expect((container.querySelector('.receipt-modal') as HTMLElement).textContent).toContain('FJ-202612-001')
+    // Kartu pesanan lunas tetap bisa mencetak ulang kwitansi secara manual.
+    await click('Cetak kwitansi', cardOf('ORD-202612-002'))
+    expect((container.querySelector('.receipt-modal') as HTMLElement).textContent).toContain('FJ-202612-003')
     await click('Tutup', container.querySelector('.receipt-modal') as HTMLElement)
 
     // Modal detail pesanan DIBAYAR juga menyediakan tombol cetak kwitansi.
-    await click('Detail', paidCard)
+    await click('Detail', cardOf('ORD-202612-001'))
     const detailModal = container.querySelector('.modal:not(.receipt-modal)') as HTMLElement
     expect(detailModal).toBeTruthy()
     expect(detailModal.textContent).toContain('Detail ORD-202612-001')

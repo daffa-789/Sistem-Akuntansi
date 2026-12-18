@@ -72,8 +72,13 @@
   const canSubmit = $derived(
     cart.length > 0 && !busy && (!privateService || Boolean(selectedService && tableId && privateMaidId))
   )
+  // Layanan privat yang sudah dibayar di awal tetap memegang meja & maid sampai layanan selesai.
+  const isPrivateAwaitingMaid = (order) =>
+    Boolean(order.private_service) && order.status === 'DIBAYAR' && !order.service_ended_at
   const activeOrders = $derived(
-    orders.filter((order) => ['MENUNGGU', 'DITUGASKAN', 'DILAYANI', 'SELESAI'].includes(order.status))
+    orders.filter(
+      (order) => ['MENUNGGU', 'DITUGASKAN', 'DILAYANI'].includes(order.status) || isPrivateAwaitingMaid(order)
+    )
   )
   const filteredOrders = $derived(
     orders.filter((order) => orderFilter === 'SEMUA' || order.status === orderFilter)
@@ -86,7 +91,7 @@
   const readyMaids = $derived(maids.filter((maid) => maidStatus(maid) === 'SIAP').length)
   const todayRevenue = $derived(
     orders
-      .filter((order) => order.status === 'DIBAYAR' && String(order.paid_at || '').slice(0, 10) === today)
+      .filter((order) => order.invoice_no && String(order.paid_at || '').slice(0, 10) === today)
       .reduce((sum, order) => sum + Number(order.total || 0), 0)
   )
   const canManageMaster = $derived(user?.role === 'ADMIN')
@@ -254,7 +259,7 @@
       notify(
         `Pesanan ${payload.order_no} tersimpan (${money(payload.total)}).${
           privateService
-            ? ` Meja privasi ter-check dan maid ${payload.maid_name || 'siap'} langsung ditugaskan — konfirmasi saat maid masuk melayani.`
+            ? ` Meja privasi ter-check dan maid ${payload.maid_name || 'siap'} langsung ditugaskan — terima pembayaran untuk mencetak kwitansi, lalu konfirmasi saat maid masuk melayani.`
             : ''
         }`
       )
@@ -268,13 +273,13 @@
     }
   }
 
-  async function act(path, body, okMessage) {
+  async function act(path, body, okMessage, { announceInvoice = false } = {}) {
     if (busy) return null
     busy = true
     try {
       const result = await request(path, { method: 'POST', body })
       notify(
-        result?.invoice_no
+        announceInvoice && result?.invoice_no
           ? `${okMessage} Faktur ${result.invoice_no} terbit dan jurnal ${money(result.total)} diposting.`
           : okMessage
       )
@@ -323,7 +328,8 @@
     const result = await act(
       `/api/revenue/orders/${order.id}/pay`,
       { payment_method: method },
-      `Pembayaran ${order.order_no} diterima.`
+      `Pembayaran ${order.order_no} diterima.`,
+      { announceInvoice: true }
     )
     receiptFromResult(order, result, method)
   }
@@ -491,8 +497,8 @@
         <div class="cycle-kicker"><span>KASIR</span><i></i>Flakies Kediri · {user?.name || 'Kasir'}</div>
         <h1 class="page-title">Kasir &amp; Pesanan</h1>
         <p class="page-copy">
-          Catat pesanan, pilih layanan maid privat beserta meja privasi untuk makan di tempat, lalu kelola antrean:
-          tugaskan maid, konfirmasi saat maid masuk, selesaikan layanan, dan terima pembayaran.
+          Catat pesanan, pilih layanan maid privat beserta meja privasi untuk makan di tempat, lalu terima
+          pembayaran di awal: kwitansi terbit dan jurnal langsung diposting sebelum maid melayani.
         </p>
       </div>
       <div class="cycle-actions">
@@ -503,16 +509,16 @@
     <ol class="flow-steps" aria-label="Alur siklus pendapatan">
       <li><b>1</b><span>Pesan menu</span></li>
       <li><b>2</b><span>Pilih maid privat &amp; meja</span></li>
-      <li><b>3</b><span>Tugaskan &amp; konfirmasi maid</span></li>
-      <li><b>4</b><span>Layanan selesai → meja ter-uncheck</span></li>
-      <li><b>5</b><span>Bayar → jurnal &amp; buku besar</span></li>
+      <li><b>3</b><span>Bayar → kwitansi &amp; jurnal</span></li>
+      <li><b>4</b><span>Maid masuk melayani</span></li>
+      <li><b>5</b><span>Layanan selesai → meja tersedia</span></li>
     </ol>
 
     <div class="cycle-metrics">
       <article class="cycle-metric is-green">
         <div class="cycle-metric-top"><span>Pendapatan hari ini</span><span class="cycle-metric-icon"><Icon name="Banknote" size={16} /></span></div>
         <strong>{money(todayRevenue)}</strong>
-        <small>Total pesanan berstatus dibayar hari ini</small>
+        <small>Total pembayaran lunas hari ini</small>
       </article>
       <article class="cycle-metric is-blue">
         <div class="cycle-metric-top"><span>Pesanan aktif</span><span class="cycle-metric-icon"><Icon name="ClipboardList" size={16} /></span></div>
@@ -760,7 +766,7 @@
       <div class="section-head">
         <div>
           <h2>Antrean Pesanan Aktif</h2>
-          <p>Pesanan berjalan hingga siap dibayar. Meja privasi ter-uncheck otomatis saat layanan diselesaikan.</p>
+          <p>Pesanan berjalan sampai layanan selesai. Layanan privat dibayar di awal; meja privasi ter-uncheck otomatis saat layanan diselesaikan.</p>
         </div>
         <Button variant="ghost" small onclick={() => onViewChange('pesanan')}>
           Semua pesanan <Icon name="ChevronRight" size={14} />
