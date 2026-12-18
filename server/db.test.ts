@@ -142,7 +142,7 @@ describe('Db.bootstrap', () => {
       }>
     ).map((row) => row.status)
     expect(maidStatuses).toEqual(['SIAP', 'SIAP', 'SIAP', 'SIAP'])
-    // Karyawan awal: 4 maid bernama karakter Hoyoverse + staf pengisi kafe lainnya.
+    // Karyawan awal: 4 maid kanon HoYoverse + staf pengisi kafe lainnya.
     expect(count('payroll_employees')).toBe(8)
     const employeeRows = db.connection
       .query('SELECT employee_code, name, department, position, basic_salary, fixed_allowance FROM payroll_employees ORDER BY id')
@@ -155,9 +155,15 @@ describe('Db.bootstrap', () => {
         fixed_allowance: number
       }>
     expect(employeeRows.map((row) => row.name)).toEqual([
-      'Jinhsi', 'Kafka', 'Astra Yao', 'Ellen Joe',
+      'Corin Wickes', 'Rina', 'Noelle', 'Ellen Joe',
       'Perlica', 'Xiangli Yao', 'Chen Qianyu', 'Zhongli'
     ])
+    const maidNames = (
+      db.connection.query('SELECT name FROM revenue_maids ORDER BY maid_code').all() as Array<{
+        name: string
+      }>
+    ).map((row) => row.name)
+    expect(maidNames).toEqual(['Corin Wickes', 'Rina', 'Noelle', 'Ellen Joe'])
     expect(employeeRows.map((row) => row.employee_code)).toEqual([
       'MAI-001', 'MAI-002', 'MAI-003', 'MAI-004', 'KAS-001', 'BAR-001', 'DAP-001', 'MAN-001'
     ])
@@ -253,16 +259,64 @@ describe('Db.bootstrap', () => {
       .query('SELECT employee_code, name, department, position FROM payroll_employees WHERE employee_code = ?')
       .get('MAI-001') as { employee_code: string; name: string; department: string; position: string }
     expect(employee).toEqual({
-      employee_code: 'MAI-001', name: 'Jinhsi', department: 'Maid', position: ''
+      employee_code: 'MAI-001', name: 'Corin Wickes', department: 'Maid', position: ''
     })
     const legacyMaid = db.connection
       .query('SELECT name FROM revenue_maids WHERE maid_code = ?')
       .get('M001') as { name: string }
-    expect(legacyMaid.name).toBe('Jinhsi')
-    const astra = db.connection.query('SELECT name FROM revenue_maids WHERE maid_code = ?').get('M003') as {
+    expect(legacyMaid.name).toBe('Corin Wickes')
+    const noelle = db.connection.query('SELECT name FROM revenue_maids WHERE maid_code = ?').get('M003') as {
       name: string
     }
-    expect(astra.name).toBe('Astra Yao')
+    expect(noelle.name).toBe('Noelle')
+    db.connection.close()
+  })
+
+  it('memigrasikan nama maid lama (Jinhsi, Kafka, Astra Yao) ke nama maid kanon HoYoverse', () => {
+    const file = path.join(tmpDir, 'legacy-names.sqlite')
+    const db = Db.open(file)
+    db.bootstrap(1, 'Flakies Uji', 'Operator Uji')
+    // Database yang dibuat sebelum pergantian nama: nama maid masih versi sebelumnya.
+    db.connection.run(
+      `UPDATE revenue_maids SET name = CASE maid_code
+         WHEN 'M001' THEN 'Jinhsi' WHEN 'M002' THEN 'Kafka' WHEN 'M003' THEN 'Astra Yao'
+       END WHERE maid_code IN ('M001', 'M002', 'M003')`
+    )
+    db.connection.run(
+      `UPDATE payroll_employees SET name = CASE employee_code
+         WHEN 'MAI-001' THEN 'Jinhsi' WHEN 'MAI-002' THEN 'Kafka' WHEN 'MAI-003' THEN 'Astra Yao'
+         WHEN 'KAS-001' THEN 'Rina'
+       END WHERE employee_code IN ('MAI-001', 'MAI-002', 'MAI-003', 'KAS-001')`
+    )
+
+    // Bootstrap ulang harus mengganti nama lama tanpa menimpa maid "Rina" menjadi Perlica.
+    db.bootstrap(1, 'Flakies Uji', 'Operator Uji')
+    const maids = db.connection
+      .query('SELECT maid_code, name FROM revenue_maids ORDER BY maid_code')
+      .all() as Array<{ maid_code: string; name: string }>
+    expect(maids).toEqual([
+      { maid_code: 'M001', name: 'Corin Wickes' },
+      { maid_code: 'M002', name: 'Rina' },
+      { maid_code: 'M003', name: 'Noelle' },
+      { maid_code: 'M004', name: 'Ellen Joe' }
+    ])
+    const employees = db.connection
+      .query(
+        "SELECT employee_code, name FROM payroll_employees WHERE employee_code IN ('MAI-001', 'MAI-002', 'MAI-003', 'KAS-001') ORDER BY employee_code"
+      )
+      .all() as Array<{ employee_code: string; name: string }>
+    expect(employees).toEqual([
+      { employee_code: 'KAS-001', name: 'Perlica' },
+      { employee_code: 'MAI-001', name: 'Corin Wickes' },
+      { employee_code: 'MAI-002', name: 'Rina' },
+      { employee_code: 'MAI-003', name: 'Noelle' }
+    ])
+    // Bootstrap berikutnya tetap idempoten: Rina tidak berubah menjadi Perlica.
+    db.bootstrap(1, 'Flakies Uji', 'Operator Uji')
+    const rina = db.connection
+      .query("SELECT name FROM revenue_maids WHERE maid_code = 'M002'")
+      .get() as { name: string }
+    expect(rina.name).toBe('Rina')
     db.connection.close()
   })
 })

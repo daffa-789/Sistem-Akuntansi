@@ -51,18 +51,19 @@ export const SEED_TABLES = [
   ['P4', 'Meja 4', 2]
 ] as const
 
+/** Empat maid bawaan: karakter maid kanon HoYoverse (ZZZ & Genshin Impact). */
 export const SEED_MAIDS = [
-  ['M001', 'Jinhsi'],
-  ['M002', 'Kafka'],
-  ['M003', 'Astra Yao'],
+  ['M001', 'Corin Wickes'],
+  ['M002', 'Rina'],
+  ['M003', 'Noelle'],
   ['M004', 'Ellen Joe']
 ] as const
 
-/** Data karyawan awal: perpaduan WuWa, Endfield, HSR, ZZZ, dan satu Genshin. */
+/** Data karyawan awal: empat maid kanon HoYoverse + staf non-maid (WuWa, Endfield, Genshin). */
 export const SEED_EMPLOYEES = [
-  ['MAI-001', 'Jinhsi', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
-  ['MAI-002', 'Kafka', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
-  ['MAI-003', 'Astra Yao', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
+  ['MAI-001', 'Corin Wickes', 'Maid', '', 'PKWTT', '2025-01-15', 2_600_000, 250_000, 'BRI', '001234567801'],
+  ['MAI-002', 'Rina', 'Maid', '', 'PKWTT', '2025-03-01', 2_400_000, 200_000, 'BCA', '001234567802'],
+  ['MAI-003', 'Noelle', 'Maid', '', 'PKWTT', '2025-06-10', 2_400_000, 200_000, 'BRI', '001234567803'],
   ['MAI-004', 'Ellen Joe', 'Maid', '', 'PKWT', '2025-09-01', 2_300_000, 150_000, 'Mandiri', '001234567804'],
   ['KAS-001', 'Perlica', 'Kasir', '', 'PKWTT', '2025-02-01', 2_500_000, 200_000, 'BCA', '001234567805'],
   ['BAR-001', 'Xiangli Yao', 'Barista', '', 'PKWTT', '2025-04-15', 2_600_000, 200_000, 'BRI', '001234567806'],
@@ -225,7 +226,7 @@ export class Db {
           [name, companyId, code, name]
         )
       }
-      // Maid bawaan memakai nama karakter Hoyoverse; nama seed lama ikut diperbarui.
+      // Maid bawaan memakai nama karakter maid kanon HoYoverse; nama seed lama ikut diperbarui.
       const LEGACY_MAID_NAMES: Record<string, string> = {
         M001: 'Sakura', M002: 'Mochi', M003: 'Yuki', M004: 'Hana'
       }
@@ -268,7 +269,7 @@ export class Db {
          WHERE company_id = ? AND department = 'Pelayanan'`,
         [companyId]
       )
-      // Ganti nama karyawan maid lama ke nama Hoyoverse.
+      // Ganti nama karyawan maid lama ke nama maid kanon HoYoverse.
       const LEGACY_EMPLOYEE_NAMES = ['Sakura', 'Mochi', 'Yuki', 'Hana']
       for (let index = 0; index < LEGACY_EMPLOYEE_NAMES.length; index += 1) {
         this.db.run(
@@ -299,22 +300,24 @@ export class Db {
           ]
         )
       }
-      // Nama seed lama yang masih pendek diganti ke nama lengkap karakter Hoyoverse.
-      // Nama-nama seed dari iterasi sebelumnya diganti langsung ke nama final.
+      // Nama seed dari iterasi sebelumnya diganti langsung ke nama final.
+      // Empat maid kini memakai karakter maid kanon HoYoverse: Corin Wickes, Rina, Noelle, Ellen Joe.
       const LEGACY_TO_CANONICAL_NAMES: Record<string, string> = {
-        Sakura: 'Jinhsi',
-        Furina: 'Jinhsi',
-        'Furina de Fontaine': 'Jinhsi',
-        'Raiden Shogun': 'Jinhsi',
-        Mochi: 'Kafka',
-        Firefly: 'Kafka',
-        'Kiana Kaslana': 'Kafka',
-        'Ruan Mei': 'Kafka',
-        Yuki: 'Astra Yao',
-        Astra: 'Astra Yao',
+        Sakura: 'Corin Wickes',
+        Furina: 'Corin Wickes',
+        'Furina de Fontaine': 'Corin Wickes',
+        'Raiden Shogun': 'Corin Wickes',
+        Jinhsi: 'Corin Wickes',
+        Mochi: 'Rina',
+        Firefly: 'Rina',
+        'Kiana Kaslana': 'Rina',
+        'Ruan Mei': 'Rina',
+        Kafka: 'Rina',
+        Yuki: 'Noelle',
+        Astra: 'Noelle',
+        'Astra Yao': 'Noelle',
         Hana: 'Ellen Joe',
         Kiana: 'Ellen Joe',
-        Rina: 'Perlica',
         'Bronya Zaychik': 'Perlica',
         'Bronya Rand': 'Perlica',
         'Hu Tao': 'Perlica',
@@ -336,6 +339,13 @@ export class Db {
           )
         }
       }
+      // "Rina" kini nama sah maid M002, jadi nama kasir lama "Rina" hanya dipetakan
+      // ke Perlica pada baris KAS-001 agar tidak menimpa maid.
+      this.db.run(
+        `UPDATE payroll_employees SET name = 'Perlica', updated_at = datetime('now','localtime')
+         WHERE company_id = ? AND employee_code = 'KAS-001' AND name = 'Rina'`,
+        [companyId]
+      )
       // Karyawan bawaan ditambahkan per kode; data lama tidak ditimpa.
       for (const [
         code, name, department, position, employment, joinDate,
