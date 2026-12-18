@@ -185,6 +185,9 @@ beforeEach(() => {
     if (method === 'POST' && url === '/api/revenue/menu-items') {
       return { ok: true, status: 201, json: async () => ({ id: 3 }) }
     }
+    if (method === 'POST' && url === '/api/revenue/maids') {
+      return { ok: true, status: 201, json: async () => ({ id: 9, table_id: 9, table_code: 'P5', table_name: 'Meja 5 · Aoi' }) }
+    }
     if (method === 'POST' && url === '/api/revenue/orders') {
       const body = init?.body ? JSON.parse(String(init.body)) : {}
       const chekiAddon = Boolean(body.cheki_addon)
@@ -431,6 +434,26 @@ describe('RevenueCycleView', () => {
     const receipt = container.querySelector('.receipt-modal') as HTMLElement
     expect(receipt.textContent).toContain('Tambahan Cheki')
     expect(receipt.textContent).toContain('146.000')
+  })
+
+  it('menambah maid baru otomatis membuat meja privat dan memberitahukannya', async () => {
+    render({ view: 'meja', user: { id: 1, name: 'Admin', role: 'ADMIN' } })
+    await flush()
+
+    await click('Tambah maid')
+    await fillField('Kode maid', 'M009')
+    await fillField('Nama maid', 'Aoi')
+    await click('Simpan maid')
+
+    const maidCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/revenue/maids' && (init as RequestInit)?.method === 'POST'
+    )
+    expect(maidCall).toBeTruthy()
+    expect(JSON.parse(String((maidCall as [string, RequestInit])[1].body))).toMatchObject({
+      maid_code: 'M009',
+      name: 'Aoi'
+    })
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('meja privat P5'))
   })
 
   it('menampilkan pill status maid yang benar dan aman untuk data tanpa kolom status', async () => {

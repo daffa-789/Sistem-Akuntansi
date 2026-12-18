@@ -460,8 +460,12 @@
     if (!maidModal) return
     busy = true
     try {
-      await request('/api/revenue/maids', { method: 'POST', body: maidModal })
-      notify(`Maid ${maidModal.name} ditambahkan.`)
+      const result = await request('/api/revenue/maids', { method: 'POST', body: maidModal })
+      notify(
+        result?.table_code
+          ? `Maid ${maidModal.name} ditambahkan bersama meja privat ${result.table_code} — ${result.table_name}.`
+          : `Maid ${maidModal.name} ditambahkan.`
+      )
       maidModal = null
       await load(true)
     } catch (error) {

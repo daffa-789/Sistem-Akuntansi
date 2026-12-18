@@ -123,6 +123,40 @@ describe('data induk kasir', () => {
     })
   })
 
+  it('menambah maid otomatis membuat satu meja privat baru', async () => {
+    const beforeMaids = await maids()
+    const beforeTables = await tables()
+    await loginAs('ADMIN')
+
+    const created = await api('POST', '/api/revenue/maids', { maid_code: 'M009', name: 'Aoi' })
+    expect(created.status).toBe(201)
+    expect(created.payload.table_code).toMatch(/^P\d+$/)
+    expect(created.payload.table_name).toContain('Aoi')
+
+    const afterMaids = await maids()
+    const afterTables = await tables()
+    expect(afterMaids).toHaveLength(beforeMaids.length + 1)
+    expect(afterTables).toHaveLength(beforeTables.length + 1)
+    expect(afterMaids.find((row) => row.id === created.payload.id)).toMatchObject({
+      maid_code: 'M009',
+      name: 'Aoi',
+      status: 'SIAP'
+    })
+    expect(afterTables.find((row) => row.id === created.payload.table_id)).toMatchObject({
+      table_code: created.payload.table_code,
+      name: created.payload.table_name,
+      capacity: 2,
+      occupied: false
+    })
+
+    // Kode maid duplikat ditolak dan tidak menyisakan meja tambahan.
+    expectBadRequest(
+      await api('POST', '/api/revenue/maids', { maid_code: 'M009', name: 'Aoi' }),
+      'sudah dipakai'
+    )
+    expect(await tables()).toHaveLength(afterTables.length)
+  })
+
   it('mengunggah foto menu ke folder proyek dan menyajikannya kembali', async () => {
     const form = new FormData()
     form.append('file', new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'foto-menu.jpg', { type: 'image/jpeg' }))

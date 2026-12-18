@@ -18,6 +18,8 @@ Dokumentasi desain (palette, tombol, layout) dan alur lengkap semua modul ada di
 ## Fitur
 
 **Pendapatan (kasir).** Master menu (+foto), meja privasi, maid, dan layanan privat.
+Menambah maid otomatis membuat satu meja privat (2 kursi) bernama "Meja <nomor> · <nama maid>";
+keduanya dibuat dalam satu transaksi.
 Pesanan reguler mengalir `MENUNGGU → DIBAYAR`. Layanan maid privat **dibayar di awal**:
 `DITUGASKAN → DIBAYAR → DILAYANI → SELESAI` (`DIBATALKAN` hanya sebelum dibayar).
 Pembayaran oleh kasir/admin menerbitkan nomor faktur/kwitansi dan memposting jurnal

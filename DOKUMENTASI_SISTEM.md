@@ -213,6 +213,10 @@ Privat  : POST /orders ──> DITUGASKAN ──pay (bayar di awal)──> DIBAY
 | Selesai layanan | `POST .../orders/:id/complete-service` | ADMIN, KASIR, MAID | Status `SELESAI`, meja & maid dilepas. Tanpa jurnal baru (sudah lunas di awal) |
 | Batalkan | `POST .../orders/:id/cancel` | ADMIN, KASIR | Hanya dari `MENUNGGU`/`DITUGASKAN`; maid & meja otomatis dilepas |
 
+Master data: `POST /api/revenue/maids` (ADMIN) otomatis membuat satu meja privat
+berkapasitas 2 kursi dalam transaksi yang sama — kode `P<n>` berikutnya dan nama
+`Meja <n> · <nama maid>`. Meja juga bisa ditambah sendiri lewat `POST /api/revenue/privacy-tables`.
+
 Guard bayar: pesanan privat wajib `DITUGASKAN` (maid sudah dipilih) dan belum
 lunas; `confirm-maid` menolak pesanan yang belum dibayar. Pesanan privat berstatus
 `DIBAYAR` tetap memegang meja & maid sampai `SELESAI`. Pembayaran ganda ditolak.

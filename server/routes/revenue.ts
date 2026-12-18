@@ -116,6 +116,27 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
     return `${fullPrefix}${String(sequence).padStart(3, '0')}`
   }
 
+  /** Kode meja privat berikutnya: P1, P2, ... mengikuti kode yang sudah ada. */
+  function nextTableCode(): string {
+    const rows = db
+      .query('SELECT table_code FROM revenue_privacy_tables WHERE company_id = ?')
+      .all(companyId) as Array<{ table_code: string }>
+    let max = 0
+    for (const row of rows) {
+      const match = /^P(\d+)$/.exec(String(row.table_code || ''))
+      if (match) max = Math.max(max, Number(match[1]) || 0)
+    }
+    let sequence = max + 1
+    while (
+      db
+        .query('SELECT id FROM revenue_privacy_tables WHERE company_id = ? AND table_code = ?')
+        .get(companyId, `P${sequence}`)
+    ) {
+      sequence += 1
+    }
+    return `P${sequence}`
+  }
+
   function nextVoucher(period: string): string {
     const prefix = `REV-${period}-`
     const last = db
@@ -516,13 +537,31 @@ export function revenueRoutes(state: AppState): Array<[string, string, Handler]>
         .query('SELECT id FROM revenue_maids WHERE company_id = ? AND maid_code = ?')
         .get(companyId, code)
       if (exists) throw AppError.badRequest(`Kode maid ${code} sudah dipakai.`)
-      const info = db.run(
-        'INSERT INTO revenue_maids (company_id, maid_code, name, specialty) VALUES (?, ?, ?, ?)',
-        [companyId, code, name, strField(body, 'specialty')]
+      let maidId = 0
+      let tableId = 0
+      let tableCode = ''
+      let tableName = ''
+      state.db.withTransaction(() => {
+        const info = db.run(
+          'INSERT INTO revenue_maids (company_id, maid_code, name, specialty) VALUES (?, ?, ?, ?)',
+          [companyId, code, name, strField(body, 'specialty')]
+        )
+        maidId = Number(info.lastInsertRowid)
+        audit(ctx, 'REVENUE_MAID', maidId, 'CREATED', { code, name })
+        // Setiap maid baru mendapat satu meja privat sendiri (2 kursi).
+        tableCode = nextTableCode()
+        tableName = `Meja ${Number(tableCode.slice(1))} · ${name}`
+        const tableInfo = db.run(
+          'INSERT INTO revenue_privacy_tables (company_id, table_code, name, capacity) VALUES (?, ?, ?, 2)',
+          [companyId, tableCode, tableName]
+        )
+        tableId = Number(tableInfo.lastInsertRowid)
+        audit(ctx, 'REVENUE_TABLE', tableId, 'CREATED', { code: tableCode, name: tableName, maid_id: maidId })
+      })
+      return Response.json(
+        { id: maidId, table_id: tableId, table_code: tableCode, table_name: tableName },
+        { status: 201 }
       )
-      const id = Number(info.lastInsertRowid)
-      audit(ctx, 'REVENUE_MAID', id, 'CREATED', { code, name })
-      return Response.json({ id }, { status: 201 })
     }],
 
     ['GET', '/api/revenue/services', () => {
